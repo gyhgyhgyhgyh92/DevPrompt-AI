@@ -52,8 +52,7 @@ export interface ChangelogPayload {
 
 /** 主进程只在「拿不到」时给稳定错误码，文案由渲染层按语言决定。 */
 export type ChangelogResult =
-  | { ok: true; payload: ChangelogPayload; sourceId: string }
-  | { ok: false; error: 'unavailable' }
+  { ok: true; payload: ChangelogPayload; sourceId: string } | { ok: false; error: 'unavailable' }
 
 export interface DesktopUpdatesBridge {
   getState(): Promise<UpdateState>
