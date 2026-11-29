@@ -399,6 +399,19 @@
       "windows_only": "Auto-update is currently available on Windows only.",
       "release_notes": "View release notes"
     },
+    "changelog": {
+      "show": "View changelog",
+      "hide": "Hide changelog",
+      "loading": "Loading changelog…",
+      "unavailable": "Changelog is unavailable right now; use the link below to view it in your browser.",
+      "section": {
+        "feat": "Features",
+        "fix": "Bug fixes",
+        "perf": "Performance",
+        "refactor": "Refactoring",
+        "breaking": "Breaking changes"
+      }
+    },
     "api_mode": "API mode",
     "api_mode_only": "{{mode}} (this provider only supports this mode)",
     "extensions": {

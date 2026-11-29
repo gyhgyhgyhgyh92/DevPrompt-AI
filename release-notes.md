@@ -1,4 +1,7 @@
+<!-- 以下版本号由 release-please 的 Release PR 自动同步（x-release-please 块注解），勿手改 -->
+<!-- x-release-please-start-version -->
 # DevPrompt AI v0.3.0
+<!-- x-release-please-end -->
 
 把一句模糊需求，变成带行号与 token 出处、可被 ripgrep 反向验证的工程级提示词。
 
@@ -6,9 +9,11 @@
 
 | 平台 | 产物 | 版本 |
 |---|---|---|
+<!-- x-release-please-start-version -->
 | Windows 10+ (x64) | `DevPromptAI-0.3.0-win-x64.exe` | v0.3.0 |
 | macOS 11+ (arm64) | `DevPromptAI-0.3.0-mac-arm64.dmg` | v0.3.0 |
 | Linux (x86_64) | `DevPromptAI-0.3.0-linux-x86_64.AppImage` | v0.3.0 |
+<!-- x-release-please-end -->
 
 三平台同步构建；**自动更新仅 Windows 提供**，macOS / Linux 仍靠手动覆盖安装。
 

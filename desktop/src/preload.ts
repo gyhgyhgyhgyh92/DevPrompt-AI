@@ -17,6 +17,8 @@ const bridge = {
     download: (): Promise<unknown> => ipcRenderer.invoke('updates:download'),
     install: (): Promise<unknown> => ipcRenderer.invoke('updates:install'),
     dismiss: (): Promise<unknown> => ipcRenderer.invoke('updates:dismiss'),
+    /** 更新日志：只读，首次调用由主进程按镜像链拉取并缓存。 */
+    getChangelog: (): Promise<unknown> => ipcRenderer.invoke('updates:get-changelog'),
     /** 订阅主进程状态；返回取消订阅函数（页面卸载时调用）。 */
     onState: (callback: (state: unknown) => void): (() => void) => {
       const listener = (_event: IpcRendererEvent, state: unknown): void => callback(state)

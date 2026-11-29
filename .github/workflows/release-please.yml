@@ -1,0 +1,27 @@
+name: Release Please
+
+# 由 Conventional Commits 生成 Release PR：同步版本号 + 更新 CHANGELOG.md。
+# 合并 Release PR 后由本工作流打 tag；tag 再由 release.yml 触发现有构建/发布流水线。
+#
+# 为什么必须用 PAT：GitHub 规定用 GITHUB_TOKEN 推送的 tag 不会触发 push 事件，
+# release.yml 的 `on: push: tags: v*` 将永远不执行。故需配置 RELEASE_PLEASE_TOKEN
+# （fine-grained PAT，contents + pull-requests 写权限）。
+on:
+  push:
+    branches: [master]
+  # 手动触发只为验证 token 与配置是否就绪（无新增 feat/fix 时不会开 PR）。
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

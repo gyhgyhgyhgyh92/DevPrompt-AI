@@ -1,0 +1,18 @@
+# Changelog
+
+## [0.3.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.1.0...v0.3.0) (2026-11-27)
+
+
+### Features
+
+* **desktop:** 接入 Windows 自动更新（electron-updater + 镜像双源）
+* **web:** 设置中心新增关于与更新页与状态栏更新徽标
+* **reflection:** 采集澄清回答偏好信号
+* **context:** 压缩决策接入缓存命中率与压力信号
+* **web:** 设置中心新增「自进化」页与侧车连通状态
+* **reflection:** 接入 agentmemory 经验库并在生成前注入历史经验
+
+### Bug Fixes
+
+* **desktop:** 收紧 asar 收录范围，修复安装包体积翻倍
+* **desktop:** 修复桌面端文件夹选择器被扩展守卫误拦

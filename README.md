@@ -169,6 +169,26 @@ pnpm -C desktop start            # tsc 编译 + 起 Electron 窗口
 打包规格做了四层防误报处理：one-dir（非 one-file）、禁用 UPX、嵌入版本资源元数据、
 console 模式。未做代码签名，故首次运行有 SmartScreen 提示（见上文「用户使用」第 3 步）。
 
+### 发布流程
+
+发版由 [release-please](https://github.com/googleapis/release-please) 接管，从 Conventional Commits 生成 Release PR：
+
+1. **合并 Release PR** —— 它会把版本号同步到 `version.txt`、`pyproject.toml`、
+   `desktop/package.json`、`app.py` 与 `openapi.json`，并更新 `CHANGELOG.md`。
+2. **合并即打 tag 并建 Release**（形如 `v0.4.0`），触发现有的 `release.yml` 构建三平台安装包；
+   `release.yml` 复用同名 Release、挂上产物，并把正文换成本仓库手写的 `release-notes.md`。
+3. **`publish-updates` 更新客户端指针** —— 把 `latest.yml`、安装包与 `changelog.json`
+   传到 `updates` 预发布 tag，桌面端随后即可读到。
+
+> **必须配置 `RELEASE_PLEASE_TOKEN`**（fine-grained PAT，`contents` + `pull-requests` 写权限）。
+> GitHub 规定用 `GITHUB_TOKEN` 推送的 tag 不触发 `push` 事件——不配 PAT 就会出现
+> 「Release PR 合并了但没构建」。
+
+`changelog.json` 由 `node scripts/build-changelog.mjs CHANGELOG.md <out.json>` 从 `CHANGELOG.md`
+转出，桌面端「设置 → 关于与更新」经现有镜像链读取并展示。提交信息须遵循
+`type(scope): subject`（AGENTS.md MUST-21）；release-please 只收录 `feat` / `fix` /
+`perf` / `refactor`，其余类型（`docs` / `chore` / `test` / `ci` / `style` / `build`）隐藏。
+
 ---
 
 ## 首次使用

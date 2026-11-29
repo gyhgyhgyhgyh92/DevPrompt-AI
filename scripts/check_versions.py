@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""版本号一致性检查：pyproject.toml / desktop/package.json / app.py。
+"""版本号一致性检查：version.txt / pyproject.toml / desktop/package.json / app.py。
 
 自动更新器读取的是 Electron 的 desktop/package.json 版本，安装包元数据也由它生成；
-sidecar 与 FastAPI 版本来自 pyproject/app.py。三处不一致会导致更新清单、UI 与健康检查
-各说各话，因此放进 CI 硬失败。官网 links.ts 只做提示（发布前仍需人工同步）。
+sidecar 与 FastAPI 版本来自 pyproject/app.py。version.txt 是 release-please 的
+manifest 锚点（release-type=simple），Release PR 会连同其余几处一并改写。
+四处不一致会导致更新清单、UI 与健康检查各说各话，因此放进 CI 硬失败。
+官网 links.ts 只做提示（发布前仍需人工同步）。
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ def fastapi_version(text: str) -> str:
 
 
 def main() -> int:
+    version_file = (ROOT / "version.txt").read_text(encoding="utf-8").strip()
+
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     pyproject_version = pyproject["project"]["version"]
 
@@ -36,6 +40,7 @@ def main() -> int:
     app_version = fastapi_version(app_text)
 
     versions = {
+        "version.txt": version_file,
         "pyproject.toml": pyproject_version,
         "desktop/package.json": package_version,
         "src/devprompt_ai/interfaces/api/app.py": app_version,

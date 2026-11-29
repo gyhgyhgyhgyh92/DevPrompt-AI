@@ -128,14 +128,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: test -f artifacts/latest.yml
 
-      - name: 创建 Release
+      - name: 创建或复用 Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "${GITHUB_REF_NAME}" \
-            --notes-file release-notes.md \
-            artifacts/*
+          TAG="${GITHUB_REF_NAME}"
+          # release-please 合并 Release PR 时已建好同名 Release（体是生成的 changelog），
+          # 这里复用而不是重复创建；notes 统一换成含安装包表格与未签名说明的手写版。
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file release-notes.md
+          fi
+          gh release upload "$TAG" artifacts/* --clobber
 
   publish-updates:
     name: 发布自动更新指针
@@ -159,6 +164,9 @@ jobs:
       - name: 校验清单与安装包
         run: node scripts/verify-update-manifest.mjs updates/latest.yml
 
+      - name: 生成 changelog.json
+        run: node scripts/build-changelog.mjs CHANGELOG.md updates/changelog.json
+
       - name: 创建/更新 updates 预发布
         env:
           GH_TOKEN: ${{ github.token }}
@@ -169,7 +177,7 @@ jobs:
               --notes "由 Release 工作流自动维护，指向当前 stable 版本。"
           # 先产物、后清单：避免客户端拿到指向不存在文件的 latest.yml
           gh release upload updates updates/*.exe updates/*.blockmap --clobber
-          gh release upload updates updates/latest.yml --clobber
+          gh release upload updates updates/latest.yml updates/changelog.json --clobber
 
       - name: 清理旧资产
         env:
@@ -178,7 +186,7 @@ jobs:
           current_exe=$(basename "$(ls updates/*.exe | head -n 1)")
           current_block="${current_exe}.blockmap"
           gh release view updates --json assets --jq '.assets[].name' | while read -r name; do
-            if [ "$name" != "$current_exe" ] && [ "$name" != "$current_block" ] && [ "$name" != "latest.yml" ]; then
+            if [ "$name" != "$current_exe" ] && [ "$name" != "$current_block" ] && [ "$name" != "latest.yml" ] && [ "$name" != "changelog.json" ]; then
               gh release delete-asset updates "$name" --yes
             fi
           done
@@ -187,6 +195,8 @@ jobs:
         run: |
           curl -fsSL --max-time 20 \
             "https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/releases/download/updates/latest.yml" >/dev/null
+          curl -fsSL --max-time 20 \
+            "https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/releases/download/updates/changelog.json" >/dev/null
           current_exe=$(basename "$(ls updates/*.exe | head -n 1)")
           curl -fsSL --max-time 20 -r 0-99 \
             "https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/releases/download/updates/${current_exe}" >/dev/null
@@ -196,4 +206,6 @@ jobs:
         run: |
           curl -fsSL --max-time 20 \
             "https://ghfast.top/https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/releases/download/updates/latest.yml" >/dev/null
+          curl -fsSL --max-time 20 \
+            "https://ghfast.top/https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/releases/download/updates/changelog.json" >/dev/null
 

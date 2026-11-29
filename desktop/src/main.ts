@@ -10,6 +10,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { UpdateService } from './updater'
+import { ChangelogService } from './changelogService'
 
 //: sidecar stdout 就绪协议前缀（与 src/devprompt_ai/desktop.py 对齐，改一处须改两处）
 const READY_PREFIX = 'DPROMPT_READY'
@@ -300,6 +301,9 @@ if (!app.requestSingleInstanceLock()) {
         },
       })
       registerUpdateIpc(updateService)
+      // 更新日志三平台都看，不随自动更新的 Windows-only 早退。
+      const changelogService = new ChangelogService()
+      ipcMain.handle('updates:get-changelog', () => changelogService.get())
       await createWindow(port)
       updateService.init()
     } catch (err) {

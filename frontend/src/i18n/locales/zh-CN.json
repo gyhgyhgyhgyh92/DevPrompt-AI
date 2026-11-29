@@ -399,6 +399,19 @@
       "windows_only": "自动更新目前仅支持 Windows。",
       "release_notes": "查看版本说明"
     },
+    "changelog": {
+      "show": "查看更新日志",
+      "hide": "收起更新日志",
+      "loading": "正在获取更新日志…",
+      "unavailable": "暂时获取不到更新日志；可用下方链接在浏览器中查看。",
+      "section": {
+        "feat": "新功能",
+        "fix": "问题修复",
+        "perf": "性能优化",
+        "refactor": "代码重构",
+        "breaking": "不兼容变更"
+      }
+    },
     "api_mode": "API 形态",
     "api_mode_only": "{{mode}}（该供应商仅支持这一种形态）",
     "extensions": {

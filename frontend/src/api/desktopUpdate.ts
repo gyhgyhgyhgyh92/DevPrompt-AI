@@ -33,12 +33,35 @@ export interface UpdateState {
   lastCheckedAt?: string
 }
 
+export interface ChangelogSection {
+  kind: string
+  items: string[]
+}
+
+export interface ChangelogVersion {
+  version: string
+  date: string
+  sections: ChangelogSection[]
+}
+
+export interface ChangelogPayload {
+  schema: number
+  generatedAt: string
+  versions: ChangelogVersion[]
+}
+
+/** 主进程只在「拿不到」时给稳定错误码，文案由渲染层按语言决定。 */
+export type ChangelogResult =
+  | { ok: true; payload: ChangelogPayload; sourceId: string }
+  | { ok: false; error: 'unavailable' }
+
 export interface DesktopUpdatesBridge {
   getState(): Promise<UpdateState>
   check(): Promise<UpdateState>
   download(): Promise<UpdateState>
   install(): Promise<UpdateState>
   dismiss(): Promise<UpdateState>
+  getChangelog(): Promise<ChangelogResult>
   onState(callback: (state: UpdateState) => void): () => void
 }
 
@@ -79,4 +102,10 @@ export function dismissUpdate(): Promise<UpdateState | null> {
 export function subscribeUpdateState(callback: (state: UpdateState) => void): () => void {
   const bridge = updatesBridge()
   return bridge === undefined ? () => undefined : bridge.onState(callback)
+}
+
+/** 更新日志：无桥（Web 形态）返回 null，调用方据此不渲染该区块。 */
+export function getChangelog(): Promise<ChangelogResult | null> {
+  const bridge = updatesBridge()
+  return bridge === undefined ? Promise.resolve(null) : bridge.getChangelog()
 }
