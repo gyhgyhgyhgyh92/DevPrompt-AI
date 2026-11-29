@@ -24,8 +24,7 @@
         { "type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version" },
         { "type": "json", "path": "desktop/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "openapi.json", "jsonpath": "$.info.version" },
-        { "type": "generic", "path": "src/devprompt_ai/interfaces/api/app.py" },
-        { "type": "generic", "path": "release-notes.md" }
+        { "type": "generic", "path": "src/devprompt_ai/interfaces/api/app.py" }
       ]
     }
   }
