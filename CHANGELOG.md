@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.3.0...v0.4.0) (2026-11-29)
+
+
+### Features
+
+* **changelog:** 桌面端更新日志面板与 release-please 发版流程 ([aee3f9a](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/aee3f9adaebc7a1928f5a8aa3d74bb53ac752d0d))
+
+
+### Bug Fixes
+
+* **frontend:** 修正更新日志相关文件的 prettier 格式 ([63a7dff](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/63a7dff7d0fca1ecb4975b203ca977d936914e68))
+* **release:** Release 正文改为模板渲染，避免 release-please 改坏安装包文件名 ([b7d630c](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/b7d630c43882d17f9b14db3431011ee40a13a21c))
+
 ## [0.3.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.1.0...v0.3.0) (2026-11-27)
 
 
