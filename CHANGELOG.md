@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.3.0...v0.4.0) (2026-11-29)
+
+
+### Features
+
+* **changelog:** 桌面端更新日志面板与 release-please 发版流程 ([aee3f9a](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/aee3f9adaebc7a1928f5a8aa3d74bb53ac752d0d))
+
 ## [0.3.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.1.0...v0.3.0) (2026-11-27)
 
 
