@@ -6,12 +6,12 @@
 3. 成本软护栏 ``FOLLOWUP_COST_BUDGET`` 上限该设多少（每轮 LLM token 分布）。
 
 用法：
-    uv run python scripts/measure_sensorium.py
-    uv run python scripts/measure_sensorium.py --db-path ./.logs/sensorium-sample.db
+    DEVPROMPT_DATABASE_URL=postgresql://... uv run python scripts/measure_sensorium.py
     uv run python scripts/measure_sensorium.py --out eval/agent/report-sensorium-2026-11-05.md
 
-数据全部经 ``memory/`` 既有 API 读取（SQL 不出 memory/，MUST-06）；输出只含数字与状态，
-不含用户原句与绝对路径（MUST-19）。
+数据全部经 ``memory/pg`` 既有 API 读取（SQL 不出 memory/，MUST-06）；输出只含数字与状态，
+不含用户原句与绝对路径（MUST-19）。脚本必须显式给出 DSN——它不启动内嵌 pg0，
+以免误连用户日常库。
 """
 
 from __future__ import annotations
@@ -19,13 +19,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import math
+import os
 import statistics
 from pathlib import Path
 from typing import Any, Final
 
-from devprompt_ai.config import AppConfig
-from devprompt_ai.memory.session_store import SQLiteSessionStore
-from devprompt_ai.memory.turn_store import SQLiteTurnStore
+import asyncpg
+
+from devprompt_ai.memory.pg.session_store import PgSessionStore
+from devprompt_ai.memory.pg.turn_store import PgTurnStore
 
 #: 接线所需最小有效样本（带六维快照的轮次）
 FUSE_MIN_SAMPLES: Final = 20
@@ -75,17 +77,21 @@ def _score_of(summary: dict[str, Any]) -> float | None:
     return None
 
 
-async def _collect_rows(db_path: str, user_id: str, limit: int) -> list[dict[str, Any]]:
-    """经 memory/ 既有 API 取最近若干会话的全部轮次。"""
-    sessions = await SQLiteSessionStore(db_path).list_recent(user_id, limit=limit)
-    store = SQLiteTurnStore(db_path)
-    rows: list[dict[str, Any]] = []
-    for session in sessions:
-        for turn in await store.list_for_session(session.session_id):
-            summary = turn.summary if isinstance(turn.summary, dict) else {}
-            usage = turn.usage if isinstance(turn.usage, dict) else {}
-            rows.append({"state": turn.state, "summary": summary, "usage": usage})
-    return rows
+async def _collect_rows(dsn: str, user_id: str, limit: int) -> list[dict[str, Any]]:
+    """经 memory/pg 既有 API 取最近若干会话的全部轮次。"""
+    pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2)
+    try:
+        sessions = await PgSessionStore(pool).list_recent(user_id, limit=limit)
+        store = PgTurnStore(pool)
+        rows: list[dict[str, Any]] = []
+        for session in sessions:
+            for turn in await store.list_for_session(session.session_id):
+                summary = turn.summary if isinstance(turn.summary, dict) else {}
+                usage = turn.usage if isinstance(turn.usage, dict) else {}
+                rows.append({"state": turn.state, "summary": summary, "usage": usage})
+        return rows
+    finally:
+        await pool.close()
 
 
 def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -244,15 +250,19 @@ def _render(report: dict[str, Any]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="六维感知与断言声明率统计")
-    parser.add_argument("--db-path", default="", help="SQLite 路径；空则用配置里的默认库")
+    parser.add_argument(
+        "--dsn", default="", help="PostgreSQL DSN；空则读 DEVPROMPT_DATABASE_URL"
+    )
     parser.add_argument("--user-id", default="local", help="会话归属用户")
     parser.add_argument("--limit", type=int, default=200, help="扫描的最近会话数")
     parser.add_argument("--out", default="", help="报告输出路径（.md）；空则只打印")
     args = parser.parse_args()
     if args.limit <= 0:
         parser.error("--limit 必须为正整数")
-    db_path = str(args.db_path) or AppConfig().db_path
-    rows = asyncio.run(_collect_rows(db_path, str(args.user_id), int(args.limit)))
+    dsn = str(args.dsn) or os.environ.get("DEVPROMPT_DATABASE_URL", "")
+    if not dsn:
+        parser.error("需要 --dsn 或环境变量 DEVPROMPT_DATABASE_URL")
+    rows = asyncio.run(_collect_rows(dsn, str(args.user_id), int(args.limit)))
     report = _summarize(rows)
     text = _render(report)
     print(text)

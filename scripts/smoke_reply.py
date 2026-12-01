@@ -56,7 +56,7 @@ def _parse() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="真实 LLM 的 reply 冒烟")
     parser.add_argument("--project-root", required=True)
     parser.add_argument("--question", required=True, help="讨论性追问")
-    parser.add_argument("--db-path", default="")
+    parser.add_argument("--data-dir", default="")
     return parser.parse_args()
 
 
@@ -72,8 +72,8 @@ async def _run(args: argparse.Namespace) -> int:
     handler.setFormatter(logging.Formatter("[event] %(message)s"))
     events.addHandler(handler)
 
-    db_path = args.db_path or str(Path(tempfile.gettempdir()) / "dpa-smoke-reply.db")
-    cfg = AppConfig(_env_file=None, db_path=db_path)  # type: ignore[call-arg]
+    data_dir = args.data_dir or tempfile.mkdtemp(prefix="dpa-smoke-reply-")
+    cfg = AppConfig(_env_file=None, data_dir=data_dir)  # type: ignore[call-arg]
     problems = cfg.llm_problems()
     if problems:
         for name, purpose in problems:

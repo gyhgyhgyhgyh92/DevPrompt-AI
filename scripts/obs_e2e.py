@@ -33,6 +33,29 @@ import httpx
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+def _require_dsn() -> str:
+    """脚本必须显式给出测试库；不自动起 pg0，避免误连用户日常库。"""
+    dsn = os.environ.get("DEVPROMPT_DATABASE_URL", "").strip()
+    if not dsn:
+        raise SystemExit(
+            "obs_e2e 需要 DEVPROMPT_DATABASE_URL 指向一个可写且可清空的 PostgreSQL 库"
+        )
+    return dsn
+
+
+async def _with_pool(fn):  # type: ignore[no-untyped-def]
+    import asyncpg
+
+    from devprompt_ai.memory.pg.schema import init_schema
+
+    pool = await asyncpg.create_pool(_require_dsn(), min_size=1, max_size=4)
+    try:
+        await init_schema(pool)
+        return await fn(pool)
+    finally:
+        await pool.close()
+
+
 PROJECT = REPO_ROOT / "eval" / "recall" / "mock-react-admin"
 SENTENCE = "把 SubmitButton、UserTable 和 LoginForm 的主色改成 --color-primary-500"
 SENTENCE_2 = "再给 SubmitButton 加一个 hover 状态"
@@ -117,7 +140,7 @@ class Server:
     def __init__(self, run_dir: Path, model: dict[str, Any] | None, *, tag: str) -> None:
         self.run_dir = run_dir / tag
         self.run_dir.mkdir(parents=True, exist_ok=True)
-        self.db_path = str(self.run_dir / "devprompt.db")
+        self.dsn = os.environ.get("DEVPROMPT_DATABASE_URL", "").strip()
         self.settings_path = self.run_dir / "settings.json"
         self.model = model
         self.port = _free_port()
@@ -143,8 +166,8 @@ class Server:
         env.update(
             {
                 "DEVPROMPT_SETTINGS_FILE": str(self.settings_path),
-                "DEVPROMPT_SETTINGS_DB": self.db_path,
-                "DB_PATH": self.db_path,
+                "DEVPROMPT_SETTINGS_DB": "",
+                "DEVPROMPT_DATABASE_URL": self.dsn,
                 "PYTHONUTF8": "1",
             }
         )
@@ -619,11 +642,10 @@ def _run_perf(report: Report, run_dir: Path) -> None:
 
     from devprompt_ai.domain.obs.contract.trace import TraceKind
     from devprompt_ai.harness.obs.trace_collector import TraceCollectorImpl
-    from devprompt_ai.memory.trace_store import SQLiteTraceStore
+    from devprompt_ai.memory.pg.trace_store import PgTraceStore
 
-    async def collect_latency() -> tuple[float, float]:
-        store = SQLiteTraceStore(str(run_dir / "perf-collect.db"))
-        await store.init_schema()
+    async def collect_latency(pool) -> tuple[float, float]:  # type: ignore[no-untyped-def]
+        store = PgTraceStore(pool)
         collector = TraceCollectorImpl(store, buffer_size=1)
         await collector.start_turn(
             session_id="perf", turn_id="t", turn_index=0, sentence="s", project_root="."
@@ -654,7 +676,7 @@ def _run_perf(report: Report, run_dir: Path) -> None:
         return _p95(samples), _p95(batches)
 
     def measure_pf01() -> str:
-        single, batch = asyncio.run(collect_latency())
+        single, batch = asyncio.run(_with_pool(collect_latency))
         passed = single <= COLLECT_LIMIT_MS and batch <= COLLECT_LIMIT_MS
         report.measurements.append(
             Measurement(
@@ -681,9 +703,8 @@ def _run_perf(report: Report, run_dir: Path) -> None:
 
     _record_case(report, "PF-01", "性能", "正常", "采集延迟 ≤200ms", measure_pf01)
 
-    async def completeness() -> tuple[int, float]:
-        store = SQLiteTraceStore(str(run_dir / "perf-complete.db"))
-        await store.init_schema()
+    async def completeness(pool) -> tuple[int, float]:  # type: ignore[no-untyped-def]
+        store = PgTraceStore(pool)
         inserted = 0
         for trace_index in range(100):
             events = [
@@ -703,7 +724,7 @@ def _run_perf(report: Report, run_dir: Path) -> None:
         return inserted, read / inserted if inserted else 0.0
 
     def measure_pf03() -> str:
-        inserted, ratio = asyncio.run(completeness())
+        inserted, ratio = asyncio.run(_with_pool(completeness))
         report.measurements.append(
             Measurement(
                 "数据完整率",
@@ -720,9 +741,8 @@ def _run_perf(report: Report, run_dir: Path) -> None:
 
     _record_case(report, "PF-03", "性能", "边界", "数据完整率 ≥99.9%", measure_pf03)
 
-    async def capacity() -> tuple[float, int]:
-        store = SQLiteTraceStore(str(run_dir / "perf-capacity.db"))
-        await store.init_schema()
+    async def capacity(pool) -> tuple[float, int]:  # type: ignore[no-untyped-def]
+        store = PgTraceStore(pool)
         for trace_index in range(50):
             events = [
                 _seed_event(
@@ -739,11 +759,11 @@ def _run_perf(report: Report, run_dir: Path) -> None:
             started = time.perf_counter()
             await store.list_trace_events("cap:0")
             samples.append((time.perf_counter() - started) * 1000)
-        size = (run_dir / "perf-capacity.db").stat().st_size
+        size = int(await pool.fetchval("SELECT pg_database_size(current_database())"))
         return _p95(samples), size
 
     def measure_pf04() -> str:
-        p95, size = asyncio.run(capacity())
+        p95, size = asyncio.run(_with_pool(capacity))
         report.measurements.append(
             Measurement(
                 "长会话容量（50 trace × 50 事件）",
@@ -762,13 +782,10 @@ def _run_perf(report: Report, run_dir: Path) -> None:
 def _seed_query_db(run_dir: Path) -> str:
     import asyncio
 
-    from devprompt_ai.memory.trace_store import SQLiteTraceStore
+    from devprompt_ai.memory.pg.trace_store import PgTraceStore
 
-    db = str(run_dir / "perf-query.db")
-    store = SQLiteTraceStore(db)
-
-    async def seed() -> None:
-        await store.init_schema()
+    async def seed(pool) -> None:  # type: ignore[no-untyped-def]
+        store = PgTraceStore(pool)
         for trace_index in range(100):
             events = []
             for seq in range(1, 51):
@@ -784,14 +801,14 @@ def _seed_query_db(run_dir: Path) -> str:
                 )
             await store.append_events(events)
 
-    asyncio.run(seed())
-    return db
+    asyncio.run(_with_pool(seed))
+    return _require_dsn()
 
 
 def _run_query_perf_server(report: Report, run_dir: Path, model: dict[str, Any] | None) -> None:
     db = _seed_query_db(run_dir)
     server = Server(run_dir, model, tag="perf-query")
-    server.db_path = db
+    server.dsn = db
     server.start()
     client = httpx.Client(base_url=server.base_url, trust_env=False)
 
@@ -887,11 +904,13 @@ def _run_pytest(report: Report, run_dir: Path) -> None:
 
 
 def _historical_real_evidence(report: Report) -> None:
-    """从历史上真实成功的运行目录复验已落库证据（不再调用 LLM）。"""
-    import asyncio
+    """从历史运行目录（SQLite 归档）复验已落库证据。
 
-    from devprompt_ai.memory.session_store import SQLiteSessionStore
-    from devprompt_ai.memory.trace_store import SQLiteTraceStore
+    这里是**旧归档的只读读取器**，不是应用运行路径：2026-11-30 重构后
+    SQLite 已退出运行态，但历史 run 目录里仍是 SQLite 文件，用原生 sqlite3
+    只读打开即可，不再依赖任何被删除的 store 模块。
+    """
+    import sqlite3
 
     base = REPO_ROOT / "eval" / "obs" / "runs"
     candidates = sorted(
@@ -900,26 +919,40 @@ def _historical_real_evidence(report: Report) -> None:
     )
     for folder in candidates:
         db = str(folder / "devprompt.db")
-
-        async def probe(db_path: str = db) -> tuple[str, Any, list[Any]] | None:
-            summaries = await SQLiteSessionStore(db_path).list_recent("local", limit=50)
-            store = SQLiteTraceStore(db_path)
-            for summary in summaries:
-                for trace in await store.list_traces(summary.session_id):
-                    events = await store.list_trace_events(trace.trace_id)
-                    kinds = {event.kind for event in events}
-                    if "llm.response" in kinds and "turn.end" in kinds:
-                        return summary.session_id, trace, events
-            return None
-
         try:
-            found = asyncio.run(probe())
-        except Exception:  # noqa: BLE001 - 历史库损坏不影响本次报告
+            conn = sqlite3.connect(f"file:{db.replace(os.sep, '/')}?mode=ro", uri=True)
+        except sqlite3.Error:
             continue
-        if found is None:
+        try:
+            row = conn.execute(
+                "SELECT trace_id FROM trace_events"
+                " WHERE kind IN ('llm.response', 'turn.end')"
+                " GROUP BY trace_id"
+                " HAVING COUNT(DISTINCT kind) = 2 LIMIT 1"
+            ).fetchone()
+            if row is None:
+                continue
+            trace_id = str(row[0])
+            session_row = conn.execute(
+                "SELECT session_id FROM trace_events WHERE trace_id = ? LIMIT 1", (trace_id,)
+            ).fetchone()
+            session_id = str(session_row[0]) if session_row else ""
+            total = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM trace_events WHERE trace_id = ?", (trace_id,)
+                ).fetchone()[0]
+            )
+            llm_events = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM trace_events"
+                    " WHERE trace_id = ? AND kind = 'llm.response'",
+                    (trace_id,),
+                ).fetchone()[0]
+            )
+        except sqlite3.Error:
             continue
-        session_id, trace, events = found
-        llm_events = [event for event in events if event.kind == "llm.response"]
+        finally:
+            conn.close()
         report.cases.append(
             CaseResult(
                 "RL-01H",
@@ -929,17 +962,17 @@ def _historical_real_evidence(report: Report) -> None:
                 "PASS",
                 0.0,
                 evidence=(
-                    f"run={folder.name} session={session_id} trace={trace.trace_id} "
-                    f"events={len(events)} llm_events={len(llm_events)}"
+                    f"run={folder.name} session={session_id} trace={trace_id} "
+                    f"events={total} llm_events={llm_events}"
                 ),
             )
         )
         report.consistency = {
             "historical_run": folder.name,
             "session_id": session_id,
-            "trace_id": trace.trace_id,
-            "trace_events": len(events),
-            "llm_events": len(llm_events),
+            "trace_id": trace_id,
+            "trace_events": total,
+            "llm_events": llm_events,
             "note": "该会话为真实 LLM 单轮成功产物；后续复跑因供应商余额耗尽（5013）改为 BLOCKED",
         }
         return

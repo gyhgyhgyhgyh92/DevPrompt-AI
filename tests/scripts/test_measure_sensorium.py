@@ -13,6 +13,7 @@ _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "measure_sensorium.p
 
 
 def _load() -> Any:
+    """只加载纯统计函数；取数入口需要真实 DSN，不在本测试覆盖范围。"""
     spec = importlib.util.spec_from_file_location("measure_sensorium", _SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

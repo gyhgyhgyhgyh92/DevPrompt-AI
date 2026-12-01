@@ -8,11 +8,11 @@
         --project-root eval/recall/mock-react-admin \
         --sentence "把提交按钮改成主色"
 
-多轮继承（同一 db + 同一 session_id，原句传空串即沿用上一轮目标）：
-    uv run python scripts/smoke_real_llm.py --db-path ./.logs/smoke.db \
+多轮继承（同一 data-dir + 同一 session_id，原句传空串即沿用上一轮目标）：
+    uv run python scripts/smoke_real_llm.py --data-dir ./.logs/smoke-data \
         --project-root eval/recall/mock-react-admin \
         --sentence "把提交按钮改成主色"
-    uv run python scripts/smoke_real_llm.py --db-path ./.logs/smoke.db \
+    uv run python scripts/smoke_real_llm.py --data-dir ./.logs/smoke-data \
         --project-root eval/recall/mock-react-admin \
         --sentence "" --session-id <id>
 
@@ -39,9 +39,9 @@ def _parse() -> argparse.Namespace:
     parser.add_argument("--sentence", required=True, help="中文原句；空串 = 沿用上一轮")
     parser.add_argument("--session-id", default="", help="非空则在同一会话开新一轮")
     parser.add_argument(
-        "--db-path",
+        "--data-dir",
         default="",
-        help="空则用进程临时库；多轮冒烟必须显式指定同一路径",
+        help="空则用进程临时目录；多轮冒烟必须显式指定同一目录",
     )
     return parser.parse_args()
 
@@ -54,10 +54,10 @@ async def _run(args: argparse.Namespace) -> int:
     handler.setFormatter(logging.Formatter("[event] %(message)s"))
     events.addHandler(handler)
 
-    db_path = args.db_path or str(Path(tempfile.gettempdir()) / "dpa-smoke.db")
-    # 显式 db_path 优先于 .env 的 DB_PATH（init_settings 优先级最高），绝不污染真实会话库
+    data_dir = args.data_dir or tempfile.mkdtemp(prefix="dpa-smoke-")
+    # 显式 data_dir 隔离内嵌库，绝不污染真实会话库；外部库用 DEVPROMPT_DATABASE_URL
     # `_env_file` 是 pydantic-settings BaseSettings 的构造参数，类型存根未收录 → 忽略该行
-    cfg = AppConfig(_env_file=None, db_path=db_path)  # type: ignore[call-arg]
+    cfg = AppConfig(_env_file=None, data_dir=data_dir)  # type: ignore[call-arg]
     problems = cfg.llm_problems()
     if problems:
         for name, purpose in problems:
@@ -67,7 +67,7 @@ async def _run(args: argparse.Namespace) -> int:
     print(f"provider={cfg.llm_provider or '（空）'} model={cfg.llm_model}")
     print(f"base_url={cfg.llm_base_url}")
     print(f"project_root={args.project_root}")
-    print(f"db_path={db_path}\n")
+    print(f"data_dir={data_dir}\n")
 
     svc = await build_default(cfg)
     started = time.monotonic()
