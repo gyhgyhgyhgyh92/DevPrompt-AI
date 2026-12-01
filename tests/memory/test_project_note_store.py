@@ -1,22 +1,62 @@
-"""L2 项目记忆（2026-10-20）：检索排序、衰减、命中回写、superseded、自动写入分级。"""
+"""L2 项目记忆（MemoryProjectNotes，2026-11-30）：标签落库、召回过滤、自动写入分级。
+
+旧的 SQLite 关键词打分（score_note / superseded / 命中回写）随存储退场：排序与失效
+改由记忆引擎负责，这里锁定适配器契约——写什么标签、召回结果如何还原成 ProjectNote。
+"""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
+from devprompt_ai.domain.memory.banks import project_bank
+from devprompt_ai.domain.memory.notes import normalize_key
+from devprompt_ai.domain.memory.ports import MemoryCandidate, MemoryHit
 from devprompt_ai.domain.models import ProjectNote
-from devprompt_ai.memory.project_note_store import (
-    SQLiteProjectNoteStore,
-    normalize_key,
-    score_note,
-)
+from devprompt_ai.harness.memory_notes import MemoryProjectNotes
 
 _ROOT = "D:/repo"
 
 
-def _store(tmp_path: Path) -> SQLiteProjectNoteStore:
-    return SQLiteProjectNoteStore(str(tmp_path / "notes.db"))
+class FakeMemoryPort:
+    """内存版 MemoryPort：保留候选文本与标签，召回按写入顺序原样返回。"""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, list[MemoryHit]] = {}
+        self.retained: list[MemoryCandidate] = []
+        self.retain_tags: list[tuple[str, ...]] = []
+        self.queries: list[str] = []
+
+    async def arecall(self, bank: str, query: str, *, max_tokens: int = 1200) -> list[MemoryHit]:
+        self.queries.append(query)
+        return list(self.entries.get(bank, []))
+
+    async def aretain(
+        self, bank: str, candidate: MemoryCandidate, *, tags: tuple[str, ...] = ()
+    ) -> bool:
+        self.retained.append(candidate)
+        self.retain_tags.append(tags)
+        self.entries.setdefault(bank, []).append(
+            MemoryHit(
+                memory_id=str(len(self.retained)),
+                text=candidate.text,
+                score=candidate.score,
+                tags=candidate.tags + tags,
+            )
+        )
+        return True
+
+    async def areflect(self, bank: str, query: str) -> str:
+        return ""
+
+    async def aget(self, bank: str, memory_id: str) -> MemoryHit | None:
+        return None
+
+    async def aforget(self, bank: str, *, session_id: str = "") -> int:
+        return 0
+
+
+def _notes(memory: FakeMemoryPort) -> MemoryProjectNotes:
+    return MemoryProjectNotes(memory)
 
 
 def _note(key: str, *, kind: str = "decision", confidence: float = 0.8, **kw: Any) -> ProjectNote:
@@ -39,74 +79,102 @@ class TestNormalizeKey:
         assert normalize_key("SubmitButton", r"src\ui\Button.tsx") == "submitbutton@ui/button.tsx"
 
 
-class TestScoring:
-    def test_exact_key_beats_partial(self) -> None:
-        exact = score_note(
-            _note("submitbutton@ui/button.tsx"), target_key="submitbutton@ui/button.tsx", age_days=0
+class TestUpsert:
+    async def test_retains_tagged_candidate_in_project_bank(self) -> None:
+        memory = FakeMemoryPort()
+        await _notes(memory).upsert(_note("submitbutton@ui/button.tsx", value="只改配色"))
+
+        assert memory.retain_tags == [("note",)]
+        candidate = memory.retained[0]
+        assert candidate.text == "只改配色"
+        assert candidate.tags == (
+            "note",
+            "kind:decision",
+            "key:submitbutton@ui/button.tsx",
+            "confidence:0.80",
         )
-        partial = score_note(
-            _note("submitbutton@other/x.tsx"), target_key="submitbutton@ui/button.tsx", age_days=0
-        )
-        assert exact > partial > 0
-
-    def test_unrelated_key_scores_zero(self) -> None:
-        assert (
-            score_note(_note("other@x/y.tsx"), target_key="submitbutton@ui/button.tsx", age_days=0)
-            == 0
-        )
-
-    def test_decay_halves_at_half_life(self) -> None:
-        fresh = score_note(_note("k@a/b.tsx"), target_key="k@a/b.tsx", age_days=0)
-        old = score_note(_note("k@a/b.tsx"), target_key="k@a/b.tsx", age_days=90)
-        assert old < fresh
-        assert abs(old - fresh / 2) < 1e-6
+        assert project_bank(_ROOT) in memory.entries
 
 
-class TestStore:
-    async def test_search_orders_by_score_and_limits(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        for index in range(7):
-            await store.upsert(
-                _note(f"submitbutton@ui/button.tsx#{index}", confidence=0.9 - index * 0.1)
+class TestSearch:
+    async def test_maps_hits_back_to_project_notes(self) -> None:
+        memory = FakeMemoryPort()
+        notes = _notes(memory)
+        await notes.upsert(_note("k@a/b.tsx", kind="target", value="Button 位于 a/b.tsx:3"))
+
+        found = await notes.search(_ROOT, target_key="k@a/b.tsx")
+
+        assert [note.key for note in found] == ["k@a/b.tsx"]
+        assert found[0].kind == "target"
+        assert found[0].value == "Button 位于 a/b.tsx:3"
+        assert found[0].source == "memory"
+        assert memory.queries == ["k@a/b.tsx"]
+
+    async def test_hit_score_becomes_confidence(self) -> None:
+        memory = FakeMemoryPort()
+        memory.entries[project_bank(_ROOT)] = [
+            MemoryHit(
+                memory_id="1",
+                text="只改配色",
+                score=0.7,
+                tags=("note", "kind:decision", "key:k@a/b.tsx"),
             )
+        ]
 
-        found = await store.search(_ROOT, target_key="submitbutton@ui/button.tsx", limit=5)
+        found = await _notes(memory).search(_ROOT, target_key="k@a/b.tsx")
+
+        assert found[0].confidence == 0.7
+
+    async def test_skips_non_note_memories(self) -> None:
+        memory = FakeMemoryPort()
+        memory.entries[project_bank(_ROOT)] = [
+            MemoryHit(memory_id="1", text="闲聊", tags=("chat",)),
+            MemoryHit(memory_id="2", text="约定", tags=("note", "kind:decision")),
+        ]
+
+        found = await _notes(memory).search(_ROOT, target_key="k@a/b.tsx")
+
+        assert [note.value for note in found] == ["约定"]
+
+    async def test_honors_limit(self) -> None:
+        memory = FakeMemoryPort()
+        notes = _notes(memory)
+        for index in range(7):
+            await notes.upsert(_note(f"k{index}@a/b.tsx", confidence=0.9 - index * 0.1))
+
+        found = await notes.search(_ROOT, target_key="k@a/b.tsx", limit=5)
 
         assert len(found) == 5
-        assert found[0].confidence >= found[-1].confidence
 
-    async def test_search_writes_hit_counters(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        await store.upsert(_note("submitbutton@ui/button.tsx"))
+    async def test_empty_target_key_uses_fallback_query(self) -> None:
+        memory = FakeMemoryPort()
 
-        await store.search(_ROOT, target_key="submitbutton@ui/button.tsx")
-        found = await store.search(_ROOT, target_key="submitbutton@ui/button.tsx")
+        await _notes(memory).search(_ROOT)
 
-        assert found[0].hit_count == 1  # 第一次命中已回写
-        assert found[0].last_hit_at != ""
+        assert memory.queries and memory.queries[0].strip()
 
-    async def test_superseded_notes_are_ignored(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        await store.upsert(_note("old@ui/button.tsx", superseded_by="new"))
-        await store.upsert(_note("new@ui/button.tsx"))
 
-        found = await store.search(_ROOT, target_key="new@ui/button.tsx")
+class TestRecordFromSession:
+    async def test_single_variant_writes_target_and_decision(self) -> None:
+        memory = FakeMemoryPort()
+        notes = _notes(memory)
+        data: dict[str, Any] = {
+            "target": {"name": "SubmitButton", "path": "src/ui/Button.tsx", "line": 12},
+            "variant": {"title": "改配色并补状态"},
+        }
 
-        assert [note.key for note in found] == ["new@ui/button.tsx"]
+        await notes.record_from_session(_ROOT, data)
+        found = await notes.search(_ROOT, target_key="submitbutton@ui/button.tsx", limit=10)
 
-    async def test_upsert_overwrites_same_key(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        await store.upsert(_note("k@a/b.tsx", value="旧值"))
-        await store.upsert(_note("k@a/b.tsx", value="新值"))
+        kinds = {note.kind for note in found}
+        assert kinds == {"target", "decision"}, "单套输出不写 rejected_option"
+        assert any("src/ui/Button.tsx:12" in note.value for note in found)
+        assert any("改配色并补状态" in note.value for note in found)
 
-        found = await store.search(_ROOT, target_key="k@a/b.tsx")
-
-        assert found[0].value == "新值"
-
-    async def test_record_from_session_writes_target_decision_rejected(
-        self, tmp_path: Path
-    ) -> None:
-        store = _store(tmp_path)
+    async def test_variants_without_selected_variant_writes_only_target(self) -> None:
+        """多套候选但未选定（无 ``variant``）：只记 target，不把候选写成决策。"""
+        memory = FakeMemoryPort()
+        notes = _notes(memory)
         data: dict[str, Any] = {
             "target": {"name": "SubmitButton", "path": "src/ui/Button.tsx", "line": 12},
             "variants": [
@@ -116,32 +184,21 @@ class TestStore:
             "ranking": {"variant": "B"},
         }
 
-        await store.record_from_session(_ROOT, data)
-        found = await store.search(_ROOT, target_key="submitbutton@ui/button.tsx", limit=10)
+        await notes.record_from_session(_ROOT, data)
+        found = await notes.search(_ROOT, target_key="submitbutton@ui/button.tsx", limit=10)
 
-        kinds = {note.kind for note in found}
-        assert kinds == {"target", "decision", "rejected_option"}
-        assert any("选定 B" in note.value for note in found)
-        assert any("未选 A" in note.value for note in found)
+        assert {note.kind for note in found} == {"target"}
 
-    async def test_record_from_v3_single_variant_writes_target_and_decision(
-        self, tmp_path: Path
-    ) -> None:
-        store = _store(tmp_path)
-        data: dict[str, Any] = {
-            "target": {"name": "SubmitButton", "path": "src/ui/Button.tsx", "line": 12},
-            "variant": {"title": "改配色并补状态"},
-        }
+    async def test_without_target_writes_nothing(self) -> None:
+        memory = FakeMemoryPort()
 
-        await store.record_from_session(_ROOT, data)
-        found = await store.search(_ROOT, target_key="submitbutton@ui/button.tsx", limit=10)
+        await _notes(memory).record_from_session(
+            _ROOT, {"variants": [{"level": "A", "title": "x"}]}
+        )
 
-        kinds = {note.kind for note in found}
-        assert kinds == {"target", "decision"}, "单套输出不写 rejected_option"
-        assert any("改配色并补状态" in note.value for note in found)
+        assert memory.retained == []
 
-    async def test_record_without_target_writes_nothing(self, tmp_path: Path) -> None:
-        store = _store(tmp_path)
-        await store.record_from_session(_ROOT, {"variants": [{"level": "A", "title": "x"}]})
 
-        assert await store.search(_ROOT, target_key="", limit=10) == []
+async def test_archive_stale_is_engine_owned() -> None:
+    """巩固/失效交给记忆引擎；适配器保留方法只为协议兼容。"""
+    assert await _notes(FakeMemoryPort()).archive_stale(_ROOT) == 0

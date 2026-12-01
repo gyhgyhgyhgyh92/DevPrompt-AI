@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from mcp.server.mcpserver import MCPServer
 
 from devprompt_ai.config import AppConfig
+from devprompt_ai.domain.memory.banks import project_bank
 from devprompt_ai.service import FlowSnapshot, ForgeService, build_default
 
 ServiceFactory = Callable[[], Awaitable[ForgeService]]
@@ -81,6 +82,36 @@ def build_server(service_factory: ServiceFactory | None = None) -> MCPServer:
             locale="en" if locale.lower().startswith("en") else "zh-CN",
         )
         return render_snapshot(snapshot)
+
+    @server.tool(
+        name="memory_search",
+        description="按语义检索项目长期记忆；每条结果带 memory_id，可用 memory_get 展开。",
+    )
+    async def memory_search(query: str, project_root: str = "", limit: int = 5) -> str:
+        svc = await _service()
+        memory = svc.memory
+        if memory is None:
+            return "记忆服务未启用（memory_disabled）"
+        hits = await memory.arecall(
+            project_bank(project_root), query, max_tokens=max(200, limit * 200)
+        )
+        if not hits:
+            return "没有命中任何记忆。"
+        return "\n".join(f"- {hit.memory_id}: {hit.text}" for hit in hits[:limit])
+
+    @server.tool(
+        name="memory_get",
+        description="按 memory_id 读取一条记忆的正文（memory_search 的返回值里带 id）。",
+    )
+    async def memory_get(memory_id: str, project_root: str = "") -> str:
+        svc = await _service()
+        memory = svc.memory
+        if memory is None:
+            return "记忆服务未启用（memory_disabled）"
+        hit = await memory.aget(project_bank(project_root), memory_id)
+        if hit is None:
+            return "未找到该记忆，或记忆服务暂不可用。"
+        return f"{hit.memory_id}\n{hit.text}"
 
     return server
 

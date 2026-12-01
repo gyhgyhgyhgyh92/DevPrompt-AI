@@ -7,7 +7,10 @@ from typing import Any
 
 from devprompt_ai.domain.context.build_context import estimate_tokens as build_estimate
 from devprompt_ai.domain.context.tokens import estimate_tokens as unified_estimate
-from devprompt_ai.memory.project_note_store import ProjectNote, SQLiteProjectNoteStore
+from devprompt_ai.domain.memory.banks import project_bank
+from devprompt_ai.domain.memory.ports import MemoryCandidate, MemoryHit
+from devprompt_ai.domain.models import ProjectNote
+from devprompt_ai.harness.memory_notes import MemoryProjectNotes
 
 
 def test_token_estimate_unified() -> None:
@@ -15,29 +18,63 @@ def test_token_estimate_unified() -> None:
     assert build_estimate(text) == unified_estimate(text)
 
 
-def test_archive_stale_marks_old_notes(tmp_path: Any) -> None:
-    store = SQLiteProjectNoteStore(str(tmp_path / "notes.db"))
+class _FakeMemory:
+    """记忆端口替身：只记录写入并按预置命中返回。"""
 
-    async def _run() -> None:
-        note = ProjectNote(
-            project_root="p",
-            kind="target",
-            key="old@x",
-            value="v",
-            evidence="",
-            confidence=0.9,
-            hit_count=0,
-            last_hit_at=None,
-            superseded_by="",
-            source="test",
-        )
-        await store.upsert(note)
-        count = await store.archive_stale("p", max_age_days=0)
-        assert count >= 1
-        hits = await store.search("p", target_key="old@x")
-        assert all(item.key != "old@x" for item in hits)
+    def __init__(self) -> None:
+        self.retained: list[tuple[str, MemoryCandidate, tuple[str, ...]]] = []
+        self.hits: list[MemoryHit] = []
 
-    asyncio.run(_run())
+    async def arecall(
+        self, bank: str, query: str, *, max_tokens: int = 1200
+    ) -> list[MemoryHit]:
+        return self.hits
+
+    async def aretain(
+        self, bank: str, candidate: MemoryCandidate, *, tags: tuple[str, ...] = ()
+    ) -> bool:
+        self.retained.append((bank, candidate, tags))
+        return True
+
+
+async def test_memory_project_notes_roundtrip_and_archive_is_engine_owned() -> None:
+    """L2 已迁到 Hindsight：写入带 note 标签，召回按标签过滤，归档交给记忆引擎。"""
+    memory = _FakeMemory()
+    store = MemoryProjectNotes(memory)
+    note = ProjectNote(
+        project_root="p",
+        kind="target",
+        key="old@x",
+        value="v",
+        evidence="",
+        confidence=0.9,
+        hit_count=0,
+        last_hit_at="",
+        superseded_by="",
+        source="test",
+    )
+    await store.upsert(note)
+
+    bank, candidate, tags = memory.retained[0]
+    assert bank == project_bank("p")
+    assert candidate.text == "v"
+    assert tags == ("note",)
+    assert {"note", "kind:target", "key:old@x"} <= set(candidate.tags)
+
+    memory.hits = [
+        MemoryHit(
+            memory_id="m1",
+            text="v",
+            score=0.9,
+            tags=("note", "kind:target", "key:old@x"),
+        ),
+        MemoryHit(memory_id="m2", text="噪声", score=0.5, tags=()),
+    ]
+    hits = await store.search("p", target_key="old@x")
+    assert [item.key for item in hits] == ["old@x"]
+    assert hits[0].value == "v"
+    # 归档/失效由记忆引擎负责，适配器恒返回 0（协议保留）
+    assert await store.archive_stale("p", max_age_days=0) == 0
 
 
 def test_rank_cache_is_bounded() -> None:
