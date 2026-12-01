@@ -11,11 +11,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 from devprompt_ai.domain.events import RunEvent
 from devprompt_ai.domain.progress import ProgressEvent, ProgressSink
-from devprompt_ai.memory.event_store import SQLiteEventStore
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +23,7 @@ _SUBSCRIBER_QUEUE_SIZE = 2048
 
 
 class EventBus:
-    def __init__(self, store: SQLiteEventStore) -> None:
+    def __init__(self, store: Any) -> None:
         self._store = store
         self._subs: dict[str, set[asyncio.Queue[RunEvent]]] = {}
 
@@ -36,7 +35,8 @@ class EventBus:
         *,
         run_id: str = "",
     ) -> RunEvent:
-        event = await self._store.append(session_id, event_type, payload, run_id=run_id)
+        stored = await self._store.append(session_id, event_type, payload, run_id=run_id)
+        event = cast(RunEvent, stored)
         self._fanout(event)
         return event
 
@@ -61,15 +61,15 @@ class EventBus:
             self._subs.pop(session_id, None)
 
     async def replay(self, session_id: str, since: int, *, limit: int = 500) -> list[RunEvent]:
-        return await self._store.since(session_id, since, limit=limit)
+        return cast(list[RunEvent], await self._store.since(session_id, since, limit=limit))
 
     async def history_before(
         self, session_id: str, seq: int, *, limit: int = 500
     ) -> list[RunEvent]:
-        return await self._store.before(session_id, seq, limit=limit)
+        return cast(list[RunEvent], await self._store.before(session_id, seq, limit=limit))
 
     async def last_seq(self, session_id: str) -> int:
-        return await self._store.last_seq(session_id)
+        return cast(int, await self._store.last_seq(session_id))
 
     @staticmethod
     def synthetic_snapshot(session_id: str, payload: dict[str, Any]) -> RunEvent:

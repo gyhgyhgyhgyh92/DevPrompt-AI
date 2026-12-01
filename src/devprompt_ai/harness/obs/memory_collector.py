@@ -19,7 +19,7 @@ class _ListStore:
 class MemoryTraceCollector(TraceCollectorImpl):
     def __init__(self) -> None:
         self._list_store = _ListStore()
-        super().__init__(self._list_store, enabled=True)  # type: ignore[arg-type]
+        super().__init__(self._list_store, enabled=True)
 
     @property
     def events(self) -> list[TraceEvent]:

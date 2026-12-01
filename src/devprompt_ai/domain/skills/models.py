@@ -2,7 +2,7 @@
 
 形态：
 - `dir`：扫描本地目录下的 `SKILL.md`（兼容 Claude/CodeBuddy 规范），正文按需读取；
-- `custom`：界面新建，正文存 SQLite，`path` 为空。
+- `custom`：界面新建，正文存 PostgreSQL，`path` 为空。
 """
 
 from __future__ import annotations

@@ -18,7 +18,7 @@ async def obs_modules() -> ObsModules:
     modules = getattr(service, "obs", None)
     if isinstance(modules, ObsModules):
         return modules
-    modules = build_obs_modules(service.config)
+    modules = build_obs_modules(service.config, getattr(service, "pool", None))
     service.obs = modules
     await modules.startup()
     return modules

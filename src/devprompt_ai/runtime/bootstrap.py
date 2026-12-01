@@ -2,18 +2,23 @@
 
 放在 runtime 层而不是 interfaces：表现层不得直接 import `memory/`（MUST-06）。
 快照序列化由调用方注入，避免 runtime 反向依赖 interfaces。
+
+存储（2026-11-30 重构）：全部落在 service 持有的 PostgreSQL 池上；SQLite 已退场。
+单写者锁保留文件实现，但基准路径从 ``db_path`` 改为数据目录——它防的是
+「两个 sidecar 同时用同一份数据」，与具体库文件无关。
 """
 
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import Any
 
-from devprompt_ai.memory.event_store import SQLiteEventStore
-from devprompt_ai.memory.intervention_store import SQLiteInterventionStore
-from devprompt_ai.memory.run_store import SQLiteRunStore
-from devprompt_ai.memory.startup_safety_check import abort_orphans_after_lock_takeover
+from devprompt_ai.memory.pg.event_store import PgEventStore
+from devprompt_ai.memory.pg.intervention_store import PgInterventionStore
+from devprompt_ai.memory.pg.run_store import PgRunStore
+from devprompt_ai.memory.pg.startup_safety import abort_orphans_after_lock_takeover
 from devprompt_ai.runtime.events import EventBus
 from devprompt_ai.runtime.interventions import InterventionBroker
 from devprompt_ai.runtime.lock import SingleWriterLock, acquire_writer_lock, release_writer_lock
@@ -27,8 +32,8 @@ logger = logging.getLogger(__name__)
 @dataclass
 class RuntimeBundle:
     service: ForgeService
-    events: SQLiteEventStore
-    runs: SQLiteRunStore
+    events: Any
+    runs: Any
     bus: EventBus
     pool: SessionPool
     manager: RunManager
@@ -39,23 +44,30 @@ class RuntimeBundle:
 _runtime: RuntimeBundle | None = None
 
 
+def _lock_base(service: ForgeService) -> str:
+    """锁文件基准路径：数据目录下的实例名，不含库文件扩展名。"""
+    return os.path.join(os.path.expanduser(str(service.config.data_dir)), "devprompt")
+
+
 async def get_runtime(service: ForgeService, serialize: SnapshotSerializer) -> RuntimeBundle:
-    """懒加载单例；复用同一条 service 与同一个 SQLite 文件。"""
+    """懒加载单例；复用同一条 service 与同一个 PostgreSQL 池。"""
     global _runtime
     if _runtime is None:
-        db_path = service.config.db_path
+        pool = service.pool
+        if pool is None:
+            raise RuntimeError("PostgreSQL 未就绪，无法装配运行时存储")
         # 先拿写锁再开库：失败时不留半初始化状态（fail-closed）。
         lock = acquire_writer_lock(
-            db_path,
+            _lock_base(service),
             enabled=service.config.single_writer_lock,
             stale_after_s=service.config.writer_lock_stale_seconds,
         )
         try:
-            events = SQLiteEventStore(db_path)
+            events = PgEventStore(pool)
             await events.init_schema()
             # H5 启动校验：篡改/截断的事件行在此暴露（只告警，不阻断启动）。
             await events.verify_checksums()
-            runs = SQLiteRunStore(db_path)
+            runs = PgRunStore(pool)
             await runs.init_schema()
             # H1 崩溃恢复：写锁成功意味着旧持有者确认死亡，立即收尾全部遗留 run 与
             # 活跃 turn/session；否则新 run 会被 start_turn 以 6001 拒绝，前端卡死
@@ -63,9 +75,9 @@ async def get_runtime(service: ForgeService, serialize: SnapshotSerializer) -> R
             stale_minutes = 0 if lock.acquired else 30
             await runs.mark_orphans_aborted(stale_minutes)
             if lock.acquired:
-                abort_orphans_after_lock_takeover(db_path)
+                await abort_orphans_after_lock_takeover(pool)
             bus = EventBus(events)
-            pool = SessionPool()
+            session_pool = SessionPool()
 
             # 阶段7 周期 checkpoint：service 每 5 步经此把进度落 run_events（执行体不依赖订阅）。
             async def _checkpoint(session_id: str, payload: dict[str, Any]) -> None:
@@ -80,12 +92,12 @@ async def get_runtime(service: ForgeService, serialize: SnapshotSerializer) -> R
                     logger.debug("checkpoint.snapshot_failed", exc_info=True)
 
             service.checkpoint_sink = _checkpoint
-            interventions = InterventionBroker(SQLiteInterventionStore(db_path), bus)
+            interventions = InterventionBroker(PgInterventionStore(pool), bus)
             manager = RunManager(
                 service=service,
                 bus=bus,
                 runs=runs,
-                pool=pool,
+                pool=session_pool,
                 serialize=serialize,
                 interventions=interventions,
             )
@@ -94,7 +106,7 @@ async def get_runtime(service: ForgeService, serialize: SnapshotSerializer) -> R
                 events=events,
                 runs=runs,
                 bus=bus,
-                pool=pool,
+                pool=session_pool,
                 manager=manager,
                 interventions=interventions,
                 lock=lock,

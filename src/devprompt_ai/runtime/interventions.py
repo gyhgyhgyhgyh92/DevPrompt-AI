@@ -7,15 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any
+from typing import Any, cast
 
 from devprompt_ai.domain.interventions import Intervention, InterventionKind
-from devprompt_ai.memory.intervention_store import SQLiteInterventionStore
 from devprompt_ai.runtime.events import EventBus
 
 
 class InterventionBroker:
-    def __init__(self, store: SQLiteInterventionStore, bus: EventBus) -> None:
+    def __init__(self, store: Any, bus: EventBus) -> None:
         self._store = store
         self._bus = bus
 
@@ -34,7 +33,7 @@ class InterventionBroker:
             {"request_id": item.request_id, "kind": kind, "payload": item.payload},
             run_id=run_id,
         )
-        return item
+        return cast(Intervention, item)
 
     async def answer(self, request_id: str, decision: str, answer: str = "") -> bool:
         """返回是否由本次调用裁决成功；重复应答返回 False（API 层回 409）。"""
@@ -47,7 +46,7 @@ class InterventionBroker:
                 {"request_id": request_id, "decision": decision, "answer": answer},
                 run_id=existing.run_id,
             )
-        return ok
+        return cast(bool, ok)
 
     async def wait(
         self, request_id: str, *, timeout_s: float = 60.0, interval_s: float = 0.5
@@ -60,15 +59,15 @@ class InterventionBroker:
         while True:
             item = await self._store.get(request_id)
             if item is None or not item.is_pending:
-                return item
+                return cast(Intervention, item)
             if time.monotonic() >= deadline:
                 # 用 deny 收尾（decision 合法），answer 里标注超时原因供审计。
                 await self._store.resolve(request_id, "deny", "timeout")
-                return await self._store.get(request_id)
+                return cast(Intervention | None, await self._store.get(request_id))
             await asyncio.sleep(interval_s)
 
     async def pending(self, session_id: str) -> list[Intervention]:
-        return await self._store.pending(session_id)
+        return cast(list[Intervention], await self._store.pending(session_id))
 
     async def cancel_pending(self, session_id: str) -> int:
-        return await self._store.cancel_pending(session_id)
+        return cast(int, await self._store.cancel_pending(session_id))

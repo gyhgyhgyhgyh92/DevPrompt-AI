@@ -16,23 +16,23 @@ from devprompt_ai.domain.obs.replay.compare import (
     final_snapshot,
 )
 from devprompt_ai.harness.obs.memory_collector import MemoryTraceCollector
-from devprompt_ai.memory.replay_store import SQLiteReplayStore
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
 from devprompt_ai.obs.replay_execution import ReplayExecutionAdapter
 
 
 class ReplayService:
     def __init__(
         self,
-        trace_store: SQLiteTraceStore,
-        replay_store: SQLiteReplayStore,
+        trace_store: Any,
+        replay_store: Any,
         cfg: AppConfig,
         *,
         enabled: bool = True,
+        pool: Any | None = None,
     ) -> None:
         self._trace_store = trace_store
         self._replay_store = replay_store
         self._cfg = cfg
+        self._pool = pool
         self.enabled = enabled
 
     async def startup(self) -> None:
@@ -91,7 +91,7 @@ class ReplayService:
                 actual_snapshot: dict[str, Any] = final
             else:
                 collector = MemoryTraceCollector()
-                adapter = ReplayExecutionAdapter(self._cfg)
+                adapter = ReplayExecutionAdapter(self._cfg, pool=self._pool)
                 actual_snapshot = await asyncio.wait_for(
                     adapter.execute(left, collector=collector),
                     timeout=self._cfg.obs_replay_timeout_seconds,

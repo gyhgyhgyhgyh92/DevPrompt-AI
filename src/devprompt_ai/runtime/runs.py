@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from devprompt_ai.common.i18n import DEFAULT_LOCALE, Locale
 from devprompt_ai.domain.agent.stop_reason import StopReason, snapshot_stop_reason
@@ -19,7 +19,6 @@ from devprompt_ai.harness.mcp.approval import (
     reset_approval_context,
     set_approval_context,
 )
-from devprompt_ai.memory.run_store import SQLiteRunStore
 from devprompt_ai.runtime.events import EventBus, EventSink
 from devprompt_ai.runtime.sessions import SessionPool
 from devprompt_ai.service import AppliedOps, FlowSnapshot, ForgeService
@@ -37,7 +36,7 @@ class RunManager:
         *,
         service: ForgeService,
         bus: EventBus,
-        runs: SQLiteRunStore,
+        runs: Any,
         pool: SessionPool,
         serialize: SnapshotSerializer,
         user_id: str = "local",
@@ -110,7 +109,7 @@ class RunManager:
         record = await self._runs.get(run_id)
         if record is None:  # pragma: no cover - 刚插入必然存在
             raise DevPromptError("运行记录创建失败", code=9001)
-        return record
+        return cast(RunRecord, record)
 
     async def resume(self, run_id: str, *, request_id: str) -> RunRecord:
         """断点续跑（2026-11-19）：复用原 run_id，从最近 checkpoint 恢复同一 turn。
@@ -153,7 +152,7 @@ class RunManager:
         self._tasks[run_id] = task
         self._pool.attach_task(record.session_id, task)
         updated = await self._runs.get(run_id)
-        return updated or record
+        return cast(RunRecord, updated or record)
 
     async def cancel(self, run_id: str) -> bool:
         task = self._tasks.get(run_id)

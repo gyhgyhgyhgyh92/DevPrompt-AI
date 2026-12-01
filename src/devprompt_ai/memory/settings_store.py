@@ -1,22 +1,22 @@
-"""F-604 设置持久化（T6-11 后端）：模型服务 → settings.json（0600）；流程参数 → app_settings 表。
+"""F-604 设置持久化（T6-11 后端）：**全部落 0600 settings.json**。
 
-MUST-19 修订后语义（真源 §13 2026-10-12 批准）：密钥不入库（SQLite）、不进日志；
-本地设置文件（0600 权限）为密钥唯一落盘处。AppConfig 加载链：init > 环境变量 >
-本地设置（本模块） > .env > 默认值——环境变量优先，本地设置兜底。
+2026-11-30 重构：流程参数原本存 SQLite ``app_settings`` 表，现并入同一 JSON 文件的
+``process`` 段。原因是 ``load_local_settings()`` 由 pydantic-settings 的同步
+``__call__`` 调用（``config.py``），无法等待 PostgreSQL 连接；为几十个标量配置把整条
+配置加载链改成异步，代价远超收益。密钥与非密钥同处一个 0600 文件，边界不变。
 
-同一文件还承载多模型注册表（F-604，2026-10-13）：`models`（条目列表）+ `active_model_id`
+AppConfig 加载链：init > 环境变量 > 本地设置（本模块） > .env > 默认值——
+环境变量优先，本地设置兜底。
+
+同一文件还承载多模型注册表（F-604）：`models`（条目列表）+ `active_model_id`
 （当前生效条目）——各条目 api_key 与 model_service 同处 0600 文件，密钥边界不变；
 `model_service` 段仍是 AppConfig 的唯一取值来源（激活条目由 service 层镜像写入）。
-
-SQL 仅在 memory/（MUST-06）。sqlite3 同步 API 的使用处经 asyncio.to_thread 包装（MUST-13）。
-测试隔离：DEVPROMPT_SETTINGS_FILE / DEVPROMPT_SETTINGS_DB 环境变量可覆盖路径，空值禁用。
 """
 
 from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -28,11 +28,8 @@ from devprompt_ai.domain.model_migration import (
     normalize_registry,
     split_registry,
 )
-from devprompt_ai.memory.schema import SETTINGS_DDL
 
 _DEFAULT_SETTINGS_FILE = "~/.devprompt-ai/settings.json"
-_DEFAULT_DB = "~/.devprompt-ai/devprompt.db"
-_BUSY_TIMEOUT_MS = 5000
 _FILE_PERMISSIONS = 0o600
 
 # 多模型注册表在 settings.json 中的键（F-604：模型列表 + 当前生效条目 id）
@@ -48,11 +45,6 @@ class SettingsStoreError(RuntimeError):
 
 def _settings_file_path() -> Path | None:
     raw = os.environ.get("DEVPROMPT_SETTINGS_FILE", _DEFAULT_SETTINGS_FILE)
-    return Path(raw).expanduser() if raw else None
-
-
-def _db_path() -> Path | None:
-    raw = os.environ.get("DEVPROMPT_SETTINGS_DB", _DEFAULT_DB)
     return Path(raw).expanduser() if raw else None
 
 
@@ -174,56 +166,18 @@ def write_mcp_servers(servers: list[dict[str, Any]]) -> None:
 
 
 def read_process_settings() -> dict[str, Any]:
-    """读 app_settings 表全部键值（JSON 编码存储）；库/表缺失静默返回 {}。"""
-    path = _db_path()
-    if path is None or not path.exists():
-        return {}
-    try:
-        conn = sqlite3.connect(str(path), timeout=_BUSY_TIMEOUT_MS / 1000)
-        try:
-            rows = conn.execute("SELECT key, value FROM app_settings").fetchall()
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return {}
-    out: dict[str, Any] = {}
-    for key, raw in rows:
-        try:
-            out[str(key)] = json.loads(raw)
-        except json.JSONDecodeError:
-            continue
-    return out
+    """读 settings.json 的 process 段；缺失/损坏静默返回 {}（默认值兜底）。"""
+    section = _read_doc().get("process")
+    return dict(section) if isinstance(section, dict) else {}
 
 
 def write_process_settings(values: dict[str, Any]) -> None:
-    """写 app_settings 表（值 JSON 编码；upsert 幂等）。"""
-    path = _db_path()
-    if path is None:
-        raise SettingsStoreError("设置库已禁用（DEVPROMPT_SETTINGS_DB 为空），无法写流程参数")
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    def _run() -> None:
-        conn = sqlite3.connect(str(path), timeout=_BUSY_TIMEOUT_MS / 1000)
-        try:
-            conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
-            conn.executescript(SETTINGS_DDL)
-            for key, value in values.items():
-                if value is None:
-                    continue
-                conn.execute(
-                    "INSERT INTO app_settings (key, value) VALUES (?, ?)"
-                    " ON CONFLICT(key) DO UPDATE SET value = excluded.value,"
-                    " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-                    (key, json.dumps(value, ensure_ascii=False)),
-                )
-            conn.commit()
-        finally:
-            conn.close()
-
-    try:
-        _run()
-    except sqlite3.Error as exc:
-        raise SettingsStoreError(f"流程参数写入失败：{exc}") from exc
+    """合并写 settings.json 的 process 段（None 值不覆盖既有值；原子替换 + 0600）。"""
+    doc = _read_doc()
+    section = dict(doc.get("process") or {})
+    section.update({k: v for k, v in values.items() if v is not None})
+    doc["process"] = section
+    _write_doc(doc, "设置文件已禁用（DEVPROMPT_SETTINGS_FILE 为空），无法写流程参数")
 
 
 def load_local_settings() -> dict[str, Any]:

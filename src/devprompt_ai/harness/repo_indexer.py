@@ -1,7 +1,9 @@
-"""仓库索引器（I4）：扫描 Python 文件、建符号与导入边，落 SQLite。
+"""仓库索引器（I4）：扫描 Python 文件、建符号与导入边。
 
 上限 800 文件 / 深度 8：超过这个量级，索引耗时与噪声都开始超过收益；
 解析失败的文件跳过并计数，不阻断整次索引。
+
+存储由调用方注入（``index`` 参数），本模块不依赖具体后端。
 """
 
 from __future__ import annotations
@@ -9,10 +11,9 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from devprompt_ai.harness.pygraph import import_edges, parse_python
-from devprompt_ai.memory.repo_index import SQLiteRepoIndex
 
 MAX_FILES: Final[int] = 800
 MAX_DEPTH: Final[int] = 8
@@ -39,15 +40,18 @@ def collect_python_files(root: str, *, max_files: int = MAX_FILES) -> list[str]:
 
 
 async def index_project(
-    db_path: str,
+    index: Any,
     root: str,
     *,
     max_files: int = MAX_FILES,
 ) -> tuple[int, int]:
-    """返回 (索引文件数, 解析失败数)；同一文件重复调用会整体替换旧数据。"""
+    """返回 (索引文件数, 解析失败数)；同一文件重复调用会整体替换旧数据。
+
+    ``index`` 是任意具备 ``replace_file`` 的索引对象（PG 或 SQLite 实现均可）——
+    存储由调用方注入，本模块不关心后端。
+    """
     files = collect_python_files(root, max_files=max_files)
     known = set(files)
-    index = SQLiteRepoIndex(db_path)
     indexed = 0
     failed = 0
 
@@ -71,6 +75,10 @@ async def index_project(
     return indexed, failed
 
 
-async def impact_for(db_path: str, root: str, path: str, *, max_hops: int = 3) -> dict[str, int]:
+async def impact_for(
+    index: Any, root: str, path: str, *, max_hops: int = 3
+) -> dict[str, int]:
     """查询某文件的反向依赖（谁会被它波及）。"""
-    return await SQLiteRepoIndex(db_path).reverse_dependents(root, path, max_hops=max_hops)
+    from typing import cast
+
+    return cast(dict[str, int], await index.reverse_dependents(root, path, max_hops=max_hops))

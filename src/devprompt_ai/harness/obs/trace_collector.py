@@ -22,7 +22,6 @@ from devprompt_ai.domain.obs.contract.trace import (
     mask_secrets,
 )
 from devprompt_ai.domain.obs.contract.version import TRACE_SCHEMA_VERSION
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
 from devprompt_ai.observability.logging import emit
 
 logger = logging.getLogger(__name__)
@@ -42,7 +41,7 @@ class TraceCollectorImpl:
 
     def __init__(
         self,
-        store: SQLiteTraceStore,
+        store: Any,
         *,
         enabled: bool = True,
         buffer_size: int = 20,

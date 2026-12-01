@@ -17,7 +17,7 @@
 | **两种形态** | Web（浏览器）与桌面安装包（Windows）共用同一份业务逻辑与数据，可交替使用；桌面端零命令行启动，无需装 ripgrep/ctags |
 | **评分可解释** | 总分即适配度（0~1，模型按五维打分后归一化），不用不可解释的加权魔数；置信度门禁（0.6 / 0.4）与分差双阈值（0.12 / 0.5）都写死在领域层并有表驱动测试 |
 | **过程可见** | 检索与取证的真实命令、命中行数与输出摘要逐条展示（路径与 stderr 均脱敏）；检索失败也会留下一张带 `Exit code` 的失败卡片，不会静默；结束后整组收成一行摘要，可展开回看 |
-| **本地优先** | 单进程本地服务，SQLite 单文件存储，密钥只落 0600 文件不进库不进日志 |
+| **本地优先** | 单进程本地服务，内嵌 PostgreSQL（pg0）存储，密钥只落 0600 文件不进库不进日志 |
 | **可验证锚点** | C 档方案给出的路径与行号来自真实取证，可直接 `rg -n` 复核 |
 
 ---
@@ -255,11 +255,11 @@ console 模式。未做代码签名，故首次运行有 SmartScreen 提示（�
 
 | 内容 | 位置 |
 |---|---|
-| 会话（L1）、轮次（turn）与结论 | `~/.devprompt-ai/devprompt.db`（SQLite，WAL） |
+| 会话（L1）、轮次（turn）、事件与长期记忆 | 内嵌 PostgreSQL（数据目录 `~/.devprompt-ai/pg`，记忆引擎库 `hindsight`） |
 | 模型配置与 API Key | `~/.devprompt-ai/settings.json`（0600） |
 | 前端外观等本地设置 | 浏览器 localStorage（`devprompt:v1:` 前缀） |
 
-启动时会自动体检数据库：结构缺失自动补建，损坏行移入 `forge_quarantine` 隔离表（**不删除**，修复报告可在 `/api/v1/health` 查看）。
+启动时会自动体检数据库：结构缺失自动补建，反序列化失败的行移入 `forge_quarantine` 隔离表（**不删除**，修复报告可在 `/api/v1/health` 查看）；首次启动检测到旧 `devprompt.db` 时自动全量迁移并改名为 `.migrated`。
 
 ---
 
@@ -279,7 +279,7 @@ src/devprompt_ai/
 │   ├── error_codes.py 集中错误码表
 │   └── prompt_guard.py prompt 边界与注入防护
 ├── harness/           LLM 客户端 / 子进程 / 目录浏览
-├── memory/            SQLite 存储 + 启动自愈
+├── memory/            PostgreSQL/pg0 存储 + 启动自愈 + Hindsight 记忆引擎
 └── interfaces/api/    HTTP 薄壳（零业务逻辑）
 
 frontend/src/

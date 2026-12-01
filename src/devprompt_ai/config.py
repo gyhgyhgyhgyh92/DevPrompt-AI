@@ -75,8 +75,14 @@ class _LocalSettingsSource(PydanticBaseSettingsSource):
         ):
             if key in local.get("process", {}):
                 values[key] = local["process"][key]
-        # 自进化开关（2026-11-22）：与可观测性同法平铺在 process 段，重启后按上次保存值装配
-        for key in ("reflection_enabled", "reflection_base_url", "reflection_top_k"):
+        # 记忆层（2026-11-30）：开关与外部端点同样可持久化
+        for key in (
+            "memory_enabled",
+            "memory_base_url",
+            "memory_llm_base_url",
+            "memory_llm_model",
+            "memory_dream_interval",
+        ):
             if key in local.get("process", {}):
                 values[key] = local["process"][key]
         return values
@@ -122,8 +128,6 @@ class AppConfig(BaseSettings):
     claim_strict: bool = True
     telemetry: bool = True  # F-604 遥测开关（T6-11）：关闭后固定事件不落盘
 
-    # SQLite 单文件（L1/L3；用户主目录 ~ 由 expanduser 解析，展开归 4B init_schema）
-    db_path: str = "~/.devprompt-ai/devprompt.db"
     # F5 单写者锁（2026-11-07）：多进程写同一库会把运行中会话写成假中断。
     # 心跳失联超过 stale 秒视为崩溃遗留，可被新进程接管。
     single_writer_lock: bool = True
@@ -185,20 +189,26 @@ class AppConfig(BaseSettings):
     mcp_connect_timeout_seconds: float = 10.0
     #: 工具调用人工审批超时：超时按拒绝处理（不得死等）。
     mcp_approval_timeout_seconds: float = 60.0
-    # ---- Reflection（2026-11-22）：agentmemory 本地经验库旁路 ----
-    #: 总开关：默认关闭。开启后 turn 收尾写经验、下一轮装配前召回注入。
-    #: 侧车未启动/超时/密钥缺失一律静默降级，不影响生成与首字延迟。
-    reflection_enabled: bool = False
-    reflection_base_url: str = "http://127.0.0.1:3111"
-    #: Bearer 密钥文件（agentmemory 首次启动自动生成，权限 0600）。
-    reflection_secret_path: str = "~/.agentmemory/secret"
-    #: 桶前缀：项目桶 `<前缀>-proj-<sha1(project_root)[:12]>`，全局桶 `<前缀>-global`。
-    reflection_agent_id: str = "devprompt"
-    #: 单轮召回条数上限（两桶各取一半）与注入字符总预算。
-    reflection_top_k: int = 5
-    reflection_max_chars: int = 1200
-    #: 单次请求超时：侧车在本机，3s 已属宽松；失败后 60s 内直接短路。
-    reflection_timeout_seconds: float = 3.0
+    # ---- Memory（2026-11-30）：Hindsight 双层记忆（日常层 + curated 长期层）----
+    #: 总开关：开启后尝试拉起 Hindsight；本机缺少服务端时进入 ``memory_disabled``，
+    #: 主功能不受影响（离线降级，计划 §7 已显式承认）。
+    memory_enabled: bool = True
+    #: 外部模式：显式指定 base_url 时不再拉起子进程（用户自建 Hindsight）。
+    memory_base_url: str = ""
+    memory_api_key: str = ""
+    memory_timeout_seconds: float = 30.0
+    #: 子进程命令覆盖（打包后指向 resources/hindsight 的独立解释器）。
+    memory_command: str = ""
+    memory_start_timeout_seconds: float = 120.0
+    #: 抽取模型：空 = 沿用主模型；原生 Anthropic/Gemini 端点需另配 OpenAI 兼容地址。
+    memory_llm_base_url: str = ""
+    memory_llm_api_key: str = ""
+    memory_llm_model: str = ""
+    memory_llm_provider: str = "openai"
+    #: 每轮收尾后的 dreaming 轮换间隔（轮数）；0 = 关闭自动 dreaming。
+    memory_dream_interval: int = 10
+    #: HuggingFace 镜像（嵌入模型/分词器下载）；置空则用用户环境的 HF_ENDPOINT。
+    memory_hf_endpoint: str = "https://hf-mirror.com"
     fact_probe_threshold: float = 0.75
     max_state_tokens: int = 30000  # 上下文装配预算下限（随档位放大，上限 160K）
 

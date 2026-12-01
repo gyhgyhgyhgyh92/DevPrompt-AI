@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from devprompt_ai.domain.models import FlowSession, SessionSummary, TurnRecord
-from devprompt_ai.memory.turn_store import TurnConflictError
+from devprompt_ai.memory.pg.turn_store import TurnConflictError
 
 
 class MemorySessionStore:

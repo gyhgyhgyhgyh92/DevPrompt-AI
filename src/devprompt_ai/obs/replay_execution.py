@@ -24,8 +24,9 @@ from devprompt_ai.obs.memory_stores import MemorySessionStore, MemoryTurnStore
 class ReplayExecutionAdapter:
     """实现 ``ReplayExecutionPort``：不调用真实 LLM/工具，不写真实 DB。"""
 
-    def __init__(self, cfg: AppConfig) -> None:
+    def __init__(self, cfg: AppConfig, *, pool: Any | None = None) -> None:
         self._cfg = cfg
+        self._pool = pool
 
     async def execute(
         self,
@@ -79,6 +80,7 @@ class ReplayExecutionAdapter:
             symbols_provider=cast(Any, RecordedSymbolProvider(playback, collector)),
             turns=turns,
             trace=collector,
+            pool=self._pool,
         )
         snapshot = await service.optimize(
             "local",

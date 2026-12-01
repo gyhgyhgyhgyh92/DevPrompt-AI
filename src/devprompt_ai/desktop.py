@@ -9,7 +9,7 @@
   2. 就绪后向 stdout 打印单行 ``DPROMPT_READY {"port": N}`` 并 flush。
      uvicorn 默认把 access 日志写在 stdout，会污染协议流，故显式改道 stderr；
   3. 优雅退出复用 uvicorn 自带信号处理（POSIX 的 SIGINT/SIGTERM、Windows 的 SIGBREAK），
-     SQLite WAL 不留锁。
+     内嵌 PostgreSQL 由 pg0 自身的 atexit/子进程生命周期兜底。
 
 业务逻辑零改动：serve 的就是 ``interfaces.api.app:app`` 同一实例（MUST-10）。
 本模块不 import 任何基础设施实现模块（薄壳约束，同 main.py）。

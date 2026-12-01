@@ -78,7 +78,6 @@ from devprompt_ai.harness.retry import (
     abortable_sleep,
     next_delay,
 )
-from devprompt_ai.memory.routing_stats import SQLiteRoutingStats
 from devprompt_ai.memory.settings_store import read_model_registry
 from devprompt_ai.observability.logging import emit, emit_error
 
@@ -659,12 +658,26 @@ async def _resolve_chain(cfg: AppConfig) -> list[AppConfig]:
     return [_candidate_cfg(cfg, entry) for entry in ordered]
 
 
+#: 路由账本存储（2026-11-30）：装配期由 build_default 注入 PG 实现。
+#: 未注入时不记账——记忆/路由统计是旁路，主调用不依赖它。
+_routing_store: Any | None = None
+
+
+def configure_routing_stats(store: Any | None) -> None:
+    """注入路由账本存储（只需在组装期调用一次）。"""
+    global _routing_store
+    _routing_store = store
+
+
 async def _record_routing_stat(
     cfg: AppConfig, *, task_kind: str, success: bool, latency_ms: int
 ) -> None:
     """路由账本（G9）：旁路，失败只降级为不记账，绝不影响主调用。"""
+    store = _routing_store
+    if store is None:
+        return
     try:
-        await SQLiteRoutingStats(cfg.db_path).record(
+        await store.record(
             model_id=cfg.llm_model,
             task_kind=task_kind,
             success=success,
@@ -934,9 +947,6 @@ class LLMGenerator:
         if ctx.skill_block.strip():
             # 技能正文由 service 按匹配度挑选并截断，独立预算；这里只负责拼进 system。
             system = f"{system}\n\n{ctx.skill_block.strip()}"
-        if ctx.reflection_block.strip():
-            # 历史经验（2026-11-22）：同样是 service 已裁剪的成品块，此处只拼接。
-            system = f"{system}\n\n{ctx.reflection_block.strip()}"
         # runner 非空是 _generate_tools 的不变式（无通道则不挂工具），
         # 但跨函数推断不出来，故在此显式收窄。
         if tools and self._runner is not None:
@@ -989,8 +999,6 @@ class LLMGenerator:
         system = reply_tpl.system_text(locale)
         if ctx.skill_block.strip():
             system = f"{system}\n\n{ctx.skill_block.strip()}"
-        if ctx.reflection_block.strip():
-            system = f"{system}\n\n{ctx.reflection_block.strip()}"
         servers = await _mcp_servers_for(self._cfg)
         out = await chat_structured(
             self._cfg,

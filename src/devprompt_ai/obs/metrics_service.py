@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.obs.contract.query import AggregateQuery, MetricSeries
 from devprompt_ai.domain.obs.metrics.rules import MetricThresholds, evaluate
-from devprompt_ai.memory.metrics_alert_store import SQLiteAlertStore
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
 
 
 class MetricsService:
     def __init__(
         self,
-        trace_store: SQLiteTraceStore,
-        alerts: SQLiteAlertStore,
+        trace_store: Any,
+        alerts: Any,
         cfg: AppConfig,
         *,
         enabled: bool = True,
@@ -39,7 +37,7 @@ class MetricsService:
         await self._alerts.init_schema()
 
     async def summary(self, query: AggregateQuery) -> list[MetricSeries]:
-        return await self._trace_store.aggregate(query)
+        return cast(list[MetricSeries], await self._trace_store.aggregate(query))
 
     async def evaluate(self, *, session_id: str = "", trace_id: str = "") -> None:
         if not session_id and not trace_id:
@@ -63,7 +61,8 @@ class MetricsService:
         await self.evaluate(trace_id=trace_id, session_id=session_id)
 
     async def alerts(self, *, status: str = "", limit: int = 50, offset: int = 0) -> list[Any]:
-        return await self._alerts.list_alerts(status=status, limit=limit, offset=offset)
+        rows = await self._alerts.list_alerts(status=status, limit=limit, offset=offset)
+        return cast(list[Any], rows)
 
     def config_payload(self) -> dict[str, Any]:
         thresholds = self.thresholds()

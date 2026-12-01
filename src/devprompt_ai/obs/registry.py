@@ -1,4 +1,4 @@
-"""可观测性模块装配（三模块独立开关，2026-11-12）。"""
+"""可观测性模块装配（三模块独立开关，2026-11-12；存储 2026-11-30 切 PG）。"""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from typing import Any
 
 from devprompt_ai.config import AppConfig
 from devprompt_ai.harness.obs.trace_collector import TraceCollectorImpl
-from devprompt_ai.memory.metrics_alert_store import SQLiteAlertStore
-from devprompt_ai.memory.replay_store import SQLiteReplayStore
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.metrics_alert_store import PgAlertStore
+from devprompt_ai.memory.pg.replay_store import PgReplayStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.metrics_service import MetricsService
 from devprompt_ai.obs.replay_service import ReplayService
 from devprompt_ai.obs.trace_service import TraceService
@@ -22,7 +22,7 @@ class ObsModules:
     trace: TraceService
     metrics: MetricsService
     replay: ReplayService
-    trace_store: SQLiteTraceStore
+    trace_store: Any
 
     async def startup(self) -> None:
         await self.trace.startup(self.cfg.obs_trace_retention_days)
@@ -43,15 +43,19 @@ class ObsModules:
         self.cfg = cfg
 
 
-def build_obs_modules(cfg: AppConfig) -> ObsModules:
+def build_obs_modules(cfg: AppConfig, pool: Any) -> ObsModules:
     """按配置装配三模块；关闭只影响各自 API/采集，不影响其它模块读取历史数据。"""
-    trace_store = SQLiteTraceStore(cfg.db_path)
+    trace_store = PgTraceStore(pool)
     collector: Any = TraceCollectorImpl(trace_store, enabled=cfg.obs_trace_enabled, cfg=cfg)
     trace_service = TraceService(trace_store, collector, enabled=cfg.obs_trace_enabled)
-    alert_store = SQLiteAlertStore(cfg.db_path, cooldown_s=cfg.obs_metrics_alert_cooldown_s)
+    alert_store = PgAlertStore(pool, cooldown_s=cfg.obs_metrics_alert_cooldown_s)
     metrics_service = MetricsService(trace_store, alert_store, cfg, enabled=cfg.obs_metrics_enabled)
     replay_service = ReplayService(
-        trace_store, SQLiteReplayStore(cfg.db_path), cfg, enabled=cfg.obs_replay_enabled
+        trace_store,
+        PgReplayStore(pool),
+        cfg,
+        enabled=cfg.obs_replay_enabled,
+        pool=pool,
     )
     collector.add_listener(metrics_service)
     return ObsModules(

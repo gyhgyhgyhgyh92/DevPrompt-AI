@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
 import dataclasses
 import difflib
 import json
 import logging
+import os
 import time
 import uuid
 from collections import OrderedDict
@@ -21,7 +23,6 @@ from pydantic import ValidationError
 
 if TYPE_CHECKING:
     from devprompt_ai.domain.agent.work_order import WorkOrder
-    from devprompt_ai.memory.token_ledger import SQLiteTokenLedger
 
 from devprompt_ai.common.cost import take_llm_usage
 from devprompt_ai.common.hashing import sha256_hex
@@ -52,6 +53,10 @@ from devprompt_ai.domain.agent.sensorium import (
     derive_strategy,
 )
 from devprompt_ai.domain.agent.stop_reason import StopReason, snapshot_stop_reason
+from devprompt_ai.domain.clarify.preferences import (
+    AnswerKind,
+    signals_from_answers,
+)
 from devprompt_ai.domain.context import (
     ContextBudget,
     ContextPayload,
@@ -111,6 +116,7 @@ from devprompt_ai.domain.hooks.builtin import DetectorHook, FactsSummaryHook, su
 from devprompt_ai.domain.hooks.pipeline import HookPipeline
 from devprompt_ai.domain.hooks.types import HookContext
 from devprompt_ai.domain.mcp.models import McpServerConfig
+from devprompt_ai.domain.memory.notes import normalize_key
 from devprompt_ai.domain.model.registry import infer_cache_kind
 from devprompt_ai.domain.model.tuning import resolve_effort
 from devprompt_ai.domain.model_catalog import (
@@ -153,18 +159,6 @@ from devprompt_ai.domain.progress import (
     symbols_text,
     target_text,
 )
-from devprompt_ai.domain.reflection.block import fit_block, merge_hits, render_block
-from devprompt_ai.domain.reflection.port import (
-    ReflectionNote,
-    ReflectionPort,
-    ReflectionScope,
-)
-from devprompt_ai.domain.reflection.preferences import (
-    AnswerKind,
-    signals_from_answers,
-    signals_from_payload,
-    summarize_preferences,
-)
 from devprompt_ai.domain.retrieval.candidates import (
     MAX_CANDIDATES,
     build_candidates,
@@ -190,9 +184,8 @@ from devprompt_ai.harness.skills import loader as skill_loader
 from devprompt_ai.harness.summarize import summarize_history
 from devprompt_ai.harness.tool_registry import ToolRegistry
 from devprompt_ai.harness.trace import TracingReader, TracingRunner
-from devprompt_ai.memory.model_catalog_store import read_model_catalog, write_model_catalog
-from devprompt_ai.memory.project_note_store import normalize_key
-from devprompt_ai.memory.repo_index import SQLiteRepoIndex
+from devprompt_ai.memory.pg.model_catalog_store import PgModelCatalogStore
+from devprompt_ai.memory.pg.turn_store import TurnConflictError
 from devprompt_ai.memory.settings_store import (
     read_mcp_servers,
     read_model_registry,
@@ -201,8 +194,6 @@ from devprompt_ai.memory.settings_store import (
     write_model_settings,
     write_process_settings,
 )
-from devprompt_ai.memory.skill_store import SQLiteSkillStore
-from devprompt_ai.memory.turn_store import TurnConflictError
 from devprompt_ai.observability.logging import emit, emit_error, emit_warning, set_telemetry
 from devprompt_ai.runtime.coordinator import DelegationCoordinator
 from devprompt_ai.state import FlowState, hop, start_turn, transition
@@ -285,34 +276,6 @@ _OBS_SETTING_KEYS: dict[str, str] = {
 2026-11-12：三模块各自独立启停。持久化进 app_settings 表（与流程段同表），
 由 config 的本地设置源在重启后读回；运行期则同步到 ``ObsModules`` 即时生效。
 """
-
-_REFLECTION_SETTING_KEYS: dict[str, str] = {
-    "enabled": "reflection_enabled",
-    "base_url": "reflection_base_url",
-    "top_k": "reflection_top_k",
-}
-"""PUT /settings reflection 段键 → AppConfig 字段（2026-11-22）。
-
-与可观测性同法：持久化进 app_settings 表，由 config 本地设置源重启后读回；
-运行期则重建 ``ReflectionPort`` 适配器即时生效（关闭时置 None，链路整体旁路）。
-"""
-
-
-def _make_reflection(cfg: AppConfig) -> ReflectionPort | None:
-    """按当前配置构造经验库适配器（2026-11-22）；关闭时返回 None 表示整条链路旁路。"""
-    if not cfg.reflection_enabled:
-        return None
-    # 函数内 import：构建期才需要，且避免 harness → service 的方向纠缠
-    from devprompt_ai.harness.agentmemory import AgentMemoryReflection
-
-    return AgentMemoryReflection(
-        base_url=cfg.reflection_base_url,
-        secret_path=cfg.reflection_secret_path,
-        bucket_prefix=cfg.reflection_agent_id,
-        top_k=cfg.reflection_top_k,
-        timeout_seconds=cfg.reflection_timeout_seconds,
-    )
-
 
 def _session_locale(session: FlowSession) -> Locale:
     """会话语言（2026-11-06）：创建会话时由 Accept-Language 写入，历史轮沿用当轮值。"""
@@ -452,6 +415,10 @@ def _catalog_item_view(item: ModelCatalogItem) -> dict[str, Any]:
 
 
 class ForgeService:
+    #: 由 ``build_default`` 注入的进程句柄（服务持有，避免 GC 过早回收）
+    _db_process: Any = None
+    _hindsight_process: Any = None
+
     def __init__(
         self,
         *,
@@ -466,10 +433,12 @@ class ForgeService:
         symbols_override: list[Symbol] | None = None,
         turns: TurnStore | None = None,
         notes: ProjectNoteStore | None = None,
-        #: 历史经验库（2026-11-22 Reflection）；None 时不召回也不写回，旧装配零改动。
-        reflection: ReflectionPort | None = None,
-        token_ledger: SQLiteTokenLedger | None = None,
+        #: 历史经验库适配器已随 agentmemory 旁路退场（2026-12-01）；项目记忆走 memory 端口
+        memory: Any | None = None,
+        token_ledger: Any | None = None,
         trace: Any | None = None,
+        #: PostgreSQL 连接池（2026-11-30 重构）；None 时回落旧 SQLite 实现，旧测试零改动。
+        pool: Any | None = None,
     ) -> None:
         self._cfg = cfg
         self._decider = decider
@@ -479,9 +448,11 @@ class ForgeService:
 
             trace = NullTraceCollector()
         self._trace = trace
+        #: PG 连接池；None 表示仍走 SQLite（迁移期的降级路径）
+        self._pool = pool
         #: 可观测性模块集合（trace/metrics/replay services），由 build_default 注入
         self.obs: Any = None
-        # 运行时层组装存储时需要 db_path 等配置；暴露只读属性，避免跨层摸私有字段。
+        # 运行时层组装存储时需要配置；暴露只读属性，避免跨层摸私有字段。
         # （属性定义在类体末尾，见 `config`。）
         self._sessions = sessions
         #: 多轮 turn 存储；None 时跳过双写（旧测试零改动）
@@ -489,7 +460,12 @@ class ForgeService:
         #: L2 项目记忆；None 时不注入也不记录
         self._notes = notes
         #: 历史经验库（2026-11-22 Reflection）；None 时不召回也不写回
-        self._reflection = reflection
+        #: 记忆端口（2026-11-30）：None = memory_disabled，记忆相关旁路全部跳过
+        self._memory = memory
+        #: dreaming 后台任务集合：持引用防 GC，退出时统一取消
+        self._background: set[asyncio.Task[Any]] = set()
+        #: 模型目录快照缓存（同步读取入口）；装配时由 PG 全量灌入，写入时同步更新
+        self._catalog_cache: dict[tuple[str, str], tuple[list[Any], str | None]] = {}
         #: H5 token 账本；None 时不落账（旧测试零改动）
         self._token_ledger = token_ledger
         #: 阶段7 周期 checkpoint 出口：runtime 装配时注入（写 run_events），None 时跳过
@@ -570,6 +546,10 @@ class ForgeService:
             == resolve_provider_key(provider)
         ]
 
+    def _catalog_store(self) -> PgModelCatalogStore:
+        """目录快照的 PG 存储；池恒存在（SQLite 已退场）。"""
+        return PgModelCatalogStore(self._pool)
+
     async def read_model_catalog(
         self, provider: str, base_url: str, *, request_id: str
     ) -> dict[str, Any]:
@@ -578,7 +558,8 @@ class ForgeService:
         **不联网**——读的是上次刷新结果。联网拉取是 :meth:`refresh_model_catalog`。
         """
         provider_key, url = self._catalog_key(provider, base_url)
-        items, fetched_at = await asyncio.to_thread(read_model_catalog, provider_key, url)
+        items, fetched_at = await self._catalog_store().read(provider_key, url)
+        self._catalog_cache[(provider_key, url)] = (items, fetched_at)
         if not items:
             items = static_catalog(provider)
         items = mark_stale_models(items, self._configured_model_ids(provider), provider=provider)
@@ -615,9 +596,8 @@ class ForgeService:
                 )
                 if merged:
                     items = merged
-                    fetched_at = await asyncio.to_thread(
-                        write_model_catalog, provider_key, url, merged
-                    )
+                    fetched_at = await self._catalog_store().write(provider_key, url, merged)
+                    self._catalog_cache[(provider_key, url)] = (merged, fetched_at)
                     emit(
                         "model_catalog.refreshed",
                         provider=provider_key,
@@ -633,7 +613,8 @@ class ForgeService:
                 )
 
         if not items:
-            cached, cached_at = await asyncio.to_thread(read_model_catalog, provider_key, url)
+            cached, cached_at = await self._catalog_store().read(provider_key, url)
+            self._catalog_cache[(provider_key, url)] = (cached, cached_at)
             items, fetched_at = cached, cached_at
         if not items:
             items = static_catalog(provider)
@@ -663,7 +644,7 @@ class ForgeService:
             ):
                 base_url = str(entry.get("base_url", ""))
                 break
-        items, _ = read_model_catalog(*self._catalog_key(provider, base_url))
+        items, _ = self._catalog_cache.get(self._catalog_key(provider, base_url), ([], None))
         return effective_context_window(provider, model_id, selected_tier, items)
 
     def _traced(
@@ -2007,18 +1988,20 @@ class ForgeService:
         marker = Path(root)
         if not ((marker / "pyproject.toml").exists() or (marker / "setup.py").exists()):
             return
+        index = self._repo_index()
+        if index is None:
+            return
         try:
             if not session.data.get("repo_indexed"):
-                await index_project(self._cfg.db_path, root)
+                await index_project(index, root)
                 session.data["repo_indexed"] = True
-            impact = await impact_for(self._cfg.db_path, root, path)
+            impact = await impact_for(index, root, path)
         except Exception as exc:  # noqa: BLE001 - 索引是增益信息，失败必须降级
             logger.debug("retrieval.impact_failed", exc_info=exc)
             return
         if not impact:
             return
         # I6 访问强化：本次触及的边权重 +（长期不用自然衰减），并作同跳数内的次级排序
-        index = SQLiteRepoIndex(self._cfg.db_path)
         weights: dict[str, float] = {}
         try:
             await index.reinforce_edges(project_root, [(src, path) for src in impact])
@@ -2457,13 +2440,26 @@ class ForgeService:
             )
         return merged
 
-    def _skill_store(self) -> SQLiteSkillStore:
-        """按当前库路径惰性构造：不新增构造参数，测试与旧装配零改动。"""
-        return SQLiteSkillStore(self._cfg.db_path)
+    def _skill_store(self) -> Any | None:
+        """技能存储：PG 唯一实现；无池（回放/纯流程装配）返回 None，由调用方跳过。"""
+        if self._pool is None:
+            return None
+        from devprompt_ai.memory.pg.skill_store import PgSkillStore
+
+        return PgSkillStore(self._pool)
+
+    def _repo_index(self) -> Any | None:
+        """仓库索引：PG 唯一实现；无池时返回 None（影响分析是增益，跳过即可）。"""
+        if self._pool is None:
+            return None
+        from devprompt_ai.memory.pg.repo_index import PgRepoIndex
+
+        return PgRepoIndex(self._pool)
 
     async def _skill_block(self, sentence: str, domain: str = "") -> str:
         """按本轮原句与领域挑技能，命中才读正文；预算独立、超限截断。"""
-        custom = await self._skill_store().list_all()
+        store = self._skill_store()
+        custom = await store.list_all() if store is not None else []
         by_id = {item.meta.skill_id: item for item in custom}
         metas = [item.meta for item in custom]
         dirs = self._cfg.skill_roots()
@@ -2485,41 +2481,8 @@ class ForgeService:
             emit("skill.budget_truncated", kept=len(kept))
         return render_skills(kept)
 
-    async def _reflection_block(self, session: FlowSession) -> str:
-        """召回历史经验并渲染成注入块（2026-11-22）；未启用或无命中返回空串。
-
-        适配器内部已把一切失败降级为「空结果 + 一条告警」，这里不重复加 try：
-        旁路增强不给生成路径引入任何新的异常分支。
-        """
-        if self._reflection is None:
-            return ""
-        hits = await self._reflection.recall(
-            sentence=str(session.data.get("sentence", "")),
-            domain=self._domain_id(session),
-            project_root=str(session.data.get("project_root", "")),
-        )
-        if not hits:
-            return ""
-        merged = merge_hits(
-            [hit for hit in hits if hit.scope is ReflectionScope.PROJECT],
-            [hit for hit in hits if hit.scope is ReflectionScope.GLOBAL],
-            int(self._cfg.reflection_top_k),
-        )
-        kept, truncated = fit_block(merged, int(self._cfg.reflection_max_chars))
-        if not kept:
-            return ""
-        emit(
-            "reflection.recalled",
-            hits=len(kept),
-            truncated=truncated,
-            request_id=str(session.data.get("last_request_id", "")),
-        )
-        return render_block(kept, _session_locale(session))
-
     def _capture_answer_signals(self, session: FlowSession, answers: dict[str, str]) -> None:
-        """采集回答偏好信号（2026-11-23）；reflection 关闭时零开销。"""
-        if self._reflection is None:
-            return
+        """采集回答偏好信号（2026-11-23）：规则统计，零 I/O。"""
         round_index = int(session.data.get("rounds", 0) or 0)
         unknowns = [item for item in (session.data.get("unknowns") or []) if isinstance(item, dict)]
         signals = signals_from_answers(unknowns, answers, round_index=round_index)
@@ -2540,76 +2503,12 @@ class ForgeService:
             request_id=str(session.data.get("last_request_id", "")),
         )
 
-    def _reflection_notes(self, session: FlowSession) -> tuple[ReflectionNote, ReflectionNote]:
-        """构造两条待写回的经验（项目 / 全局）——结构化摘要，不调 LLM。
-
-        全局桶只保留领域级信息（领域 / 终止原因 / 是否澄清 / 方案标题），绝不含
-        路径与代码片段：该桶跨项目、跨 agent 共享，隐私边界比项目内更严。
-        """
-        domain = self._domain_id(session)
-        stop_reason = str(session.data.get("stop_reason", "") or "")
-        target_data = session.data.get("target")
-        target = str(target_data.get("name", "")) if isinstance(target_data, dict) else ""
-        path = str(target_data.get("path", "")) if isinstance(target_data, dict) else ""
-        facts = [item for item in (session.data.get("facts") or []) if isinstance(item, dict)]
-        passed = sum(1 for item in facts if item.get("passed"))
-        clarifications = session.data.get("clarifications") or {}
-        variant = session.data.get("variant")
-        title = str(variant.get("title", "")) if isinstance(variant, dict) else ""
-        raw_signals = session.data.get("clarification_signals")
-        signals = signals_from_payload(raw_signals if isinstance(raw_signals, list) else [])
-        summary = summarize_preferences(signals)
-        if summary.project_bits or summary.global_bits:
-            emit(
-                "reflection.preference",
-                signals=summary.total,
-                option=summary.option,
-                best_guess=summary.best_guess,
-                free_text=summary.free_text,
-                multi_select=summary.multi_select,
-                project_bits=len(summary.project_bits),
-                global_bits=len(summary.global_bits),
-                request_id=str(session.data.get("last_request_id", "")),
-            )
-        project_bits = (
-            f"目标={target or '未定位'}",
-            f"路径={path}" if path else "",
-            f"领域={domain}",
-            f"取证={passed}/{len(facts)}",
-            f"终止={stop_reason or '无'}",
-            f"方案={title[:80]}" if title else "",
-            *summary.project_bits,
-        )
-        global_bits = (
-            f"领域={domain}",
-            f"终止={stop_reason or '无'}",
-            f"澄清={'有' if clarifications else '无'}",
-            f"方案={title[:80]}" if title else "",
-            *summary.global_bits,
-        )
-        return (
-            ReflectionNote(
-                scope=ReflectionScope.PROJECT,
-                summary="；".join(bit for bit in project_bits if bit),
-                project_root=str(session.data.get("project_root", "")),
-                domain=domain,
-                stop_reason=stop_reason,
-                target=target,
-                paths=(path,) if path else (),
-            ),
-            ReflectionNote(
-                scope=ReflectionScope.GLOBAL,
-                summary="；".join(bit for bit in global_bits if bit),
-                domain=domain,
-                stop_reason=stop_reason,
-            ),
-        )
-
     async def _skills_view(self) -> dict[str, Any]:
         """合并视图：目录扫描（只读）+ 自定义（可写），同形返回。"""
         dirs = self._cfg.skill_roots()
         dir_metas = await asyncio.to_thread(skill_loader.scan, dirs) if dirs else []
-        custom = await self._skill_store().list_all()
+        store = self._skill_store()
+        custom = await store.list_all() if store is not None else []
         items: list[dict[str, Any]] = [
             {
                 "skill_id": "",
@@ -2650,6 +2549,8 @@ class ForgeService:
     async def _replace_custom_skills(self, items: list[dict[str, Any]]) -> None:
         """整表替换自定义技能：未出现的旧项删除，目录来源不受影响。"""
         store = self._skill_store()
+        if store is None:
+            raise StateError("存储未就绪，暂时无法保存技能", code=9001)
         existing = await store.list_all()
         keep: set[str] = set()
         for item in items:
@@ -2743,11 +2644,6 @@ class ForgeService:
                 "metrics_enabled": cfg.obs_metrics_enabled,
                 "replay_enabled": cfg.obs_replay_enabled,
             },
-            "reflection": {
-                "enabled": cfg.reflection_enabled,
-                "base_url": cfg.reflection_base_url,
-                "top_k": cfg.reflection_top_k,
-            },
             "skills": await self._skills_view(),
             "mcp_servers": self._mcp_servers_view(),
             "locked": {"candidate_limit": MAX_CANDIDATES},  # MUST-09 宪法常量，只读下发
@@ -2764,7 +2660,9 @@ class ForgeService:
         if meta is not None:
             allowed.update(meta.reasoning_efforts)
         try:
-            items, _ = read_model_catalog(resolve_provider_key(provider), base_url)
+            items, _ = self._catalog_cache.get(
+                self._catalog_key(provider, base_url), ([], None)
+            )
         except Exception:  # noqa: BLE001 - 校验辅助失败按「未知」处理，不阻断保存
             items = []
         wanted = model_id.strip().lower()
@@ -2857,12 +2755,6 @@ class ForgeService:
             cfg_key: value
             for api_key, cfg_key in _OBS_SETTING_KEYS.items()
             if (value := obs_in.get(api_key)) is not None
-        }
-        reflection_in: dict[str, Any] = dict(update.get("reflection") or {})
-        reflection_write = {
-            cfg_key: value
-            for api_key, cfg_key in _REFLECTION_SETTING_KEYS.items()
-            if (value := reflection_in.get(api_key)) is not None
         }
         providers_in = update.get("provider_configs")
         models_in = update.get("models")
@@ -2980,28 +2872,16 @@ class ForgeService:
         process_write = {k: v for k, v in process_in.items() if v is not None}
         if model_write:
             await asyncio.to_thread(write_model_settings, model_write)
-        if process_write or obs_write or reflection_write:
-            await asyncio.to_thread(
-                write_process_settings, {**process_write, **obs_write, **reflection_write}
-            )
+        if process_write or obs_write:
+            await asyncio.to_thread(write_process_settings, {**process_write, **obs_write})
         for src_key, value in model_write.items():
             setattr(self._cfg, MODEL_KEY_MAP[src_key], value)
         for key, value in process_write.items():
             setattr(self._cfg, key, value)
         for key, value in obs_write.items():
             setattr(self._cfg, key, value)
-        for key, value in reflection_write.items():
-            setattr(self._cfg, key, value)
         self._cfg.validate()
         set_telemetry(self._cfg.telemetry)
-        if reflection_write:
-            # 即时生效（2026-11-22）：按最新 cfg 重建适配器；关闭时置 None，整条链路旁路
-            self._reflection = _make_reflection(self._cfg)
-            emit(
-                "settings.reflection_updated",
-                enabled=self._cfg.reflection_enabled,
-                request_id=request_id,
-            )
         if obs_write:
             modules = getattr(self, "obs", None)
             if modules is not None:
@@ -3287,8 +3167,6 @@ class ForgeService:
             skill_block=await self._skill_block(
                 str(session.data.get("sentence", "")), self._domain_id(session)
             ),
-            # 历史经验（2026-11-22）：装配期已召回并裁剪，这里只透传，不再发请求
-            reflection_block=str(session.data.get("reflection_block", "") or ""),
         )
 
     async def _generate_single_guarded(
@@ -3723,13 +3601,6 @@ class ForgeService:
             notes = [note.render() for note in found]
             # 供六维状态感知的「熟悉度」维度读取（shadow 观测，不影响行为）
             session.data["notes_hit"] = len(notes)
-        # 历史经验（2026-11-22 Reflection）：正常装配召回一次并缓存；超窗重试（shrink）
-        # 复用缓存——同一轮不打两次网络，生成与回答两路也看到同一份经验。
-        if shrink:
-            reflection_block = str(session.data.get("reflection_block", "") or "")
-        else:
-            reflection_block = await self._reflection_block(session)
-            session.data["reflection_block"] = reflection_block
         # 消息级压缩（2026-11-19）：在用户边界对工具/取证文本做内容级折叠。
         # 只替换 content 字符串，不动数组结构——恢复时无需对齐索引。
         facts_summary_raw = str(session.data.get("facts_summary", "") or "")
@@ -3752,7 +3623,6 @@ class ForgeService:
         extra_parts = (
             facts_summary,
             target_excerpt,
-            reflection_block,
             "\n".join(str(item) for item in (session.data.get("design_tokens") or ())),
             _render_previous_variants(
                 TurnMemory.from_payload(session.data.get("turn_memory")).variants
@@ -4055,35 +3925,6 @@ class ForgeService:
                 logger.warning("turn.memory_conflict", extra={"session_id": session.session_id})
         except Exception:  # noqa: BLE001 - 继承状态落库失败不阻断本轮收尾
             logger.warning("turn.memory_save_failed", exc_info=True)
-        # 经验写回（2026-11-22 Reflection）：必须早于下面两个 early return——
-        # 它只依赖 session.data，与「有无 turn 存储 / turn_id」无关，否则旁路会被主链
-        # 的存储形态意外掐断（turns=None 的装配下曾整段不执行）。
-        if self._reflection is not None:
-            # 主链先 _finish_turn、后由 run_agent_loop 落 stop_reason；写经验前
-            # 按已到达的终态补一次。await-user/natural-finish 是软状态，允许随本轮
-            # 继续推进而翻转；具体熔断原因不覆盖。
-            current_reason = str(session.data.get("stop_reason", "") or "")
-            soft = {
-                "",
-                StopReason.AWAIT_USER.value,
-                StopReason.NATURAL_FINISH.value,
-                StopReason.END_TURN.value,
-            }
-            if current_reason in soft:
-                if session.state == FlowState.DONE.value:
-                    session.data["stop_reason"] = StopReason.NATURAL_FINISH.value
-                elif session.state in (FlowState.ASKING.value, FlowState.CONFIRMING.value):
-                    session.data["stop_reason"] = StopReason.AWAIT_USER.value
-            try:
-                for note in self._reflection_notes(session):
-                    if await self._reflection.record(note):
-                        emit(
-                            "reflection.recorded",
-                            scope=note.scope.value,
-                            chars=len(note.summary),
-                        )
-            except Exception:  # noqa: BLE001 - 经验写入是旁路，失败不阻断收尾
-                logger.warning("reflection.record_failed", exc_info=True)
         if self._turns is None:
             return
         turn_id = str(session.data.get("current_turn_id", ""))
@@ -4114,6 +3955,7 @@ class ForgeService:
                 await self._notes.archive_stale(str(session.data.get("project_root", "")))
             except Exception:  # noqa: BLE001 - 记忆写入失败不阻断生成
                 logger.warning("notes.record_failed", exc_info=True)
+        self._schedule_dream(session)
 
     def _emit_completed(self, session: FlowSession, *, variants: int) -> None:
         """flow.completed（T6-9）：耗时 = 会话起点至生成收尾（跨反问轮次的真实全程）。"""
@@ -4206,6 +4048,62 @@ class ForgeService:
     def config(self) -> AppConfig:
         """只读配置：运行时层据此组装存储（不反向依赖 interfaces）。"""
         return self._cfg
+
+    @property
+    def memory(self) -> Any | None:
+        """记忆端口；None 表示 memory_disabled（MCP 工具与 dreaming 据此降级）。"""
+        return self._memory
+
+    @property
+    def pool(self) -> Any | None:
+        """PostgreSQL 连接池；运行时层据此装配事件/运行/干预存储。"""
+        return self._pool
+
+    def _schedule_dream(self, session: FlowSession) -> None:
+        """每 N 轮在后台跑一次 dreaming；失败静默，不拖慢收尾。"""
+        if self._memory is None or self._turns is None:
+            return
+        interval = int(self._cfg.memory_dream_interval or 0)
+        index = int(session.data.get("turn_index", 0) or 0)
+        if interval <= 0 or index <= 0 or index % interval != 0:
+            return
+        task = asyncio.create_task(self._dream(session))
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _dream(self, session: FlowSession) -> None:
+        from devprompt_ai.domain.memory.banks import project_bank
+        from devprompt_ai.domain.memory.dreaming import DreamingEngine
+
+        assert self._turns is not None and self._memory is not None
+        try:
+            records = await self._turns.list_for_session(session.session_id)
+        except Exception:  # noqa: BLE001 - 后台旁路，读失败就当没有素材
+            return
+        texts: list[str] = []
+        for record in records[-20:]:
+            texts.append(record.input)
+            summary = record.summary if isinstance(record.summary, dict) else {}
+            texts.extend(
+                str(summary.get(key, ""))
+                for key in ("target", "conclusion", "decision", "reply")
+                if summary.get(key)
+            )
+        try:
+            report = await DreamingEngine(self._memory).run(
+                project_bank(str(session.data.get("project_root", ""))),
+                texts,
+                session_ids=(session.session_id,),
+            )
+        except Exception:  # noqa: BLE001 - 后台旁路，任何异常都不影响主流程
+            logger.warning("memory.dream_failed", exc_info=True)
+            return
+        emit(
+            "memory.dreamed",
+            buckets=report.buckets,
+            promoted=report.promoted,
+            reflected=report.reflected,
+        )
 
     def _snapshot(self, session: FlowSession, status: SnapshotStatus) -> FlowSnapshot:
         self._account_usage(session)
@@ -4325,9 +4223,95 @@ def _threshold_hash(cfg: AppConfig) -> str:
     return sha256_hex(payload)
 
 
+def _data_dir(cfg: AppConfig) -> str:
+    """数据目录（同步展开 ~；协程里不直接做文件系统调用）。"""
+    return os.path.expanduser(str(cfg.data_dir))
+
+
+def _pg_data_dir(cfg: AppConfig) -> str:
+    """内嵌 PostgreSQL 的数据目录。
+
+    放在同步函数里：``expanduser`` 是文件系统调用，写进协程会被 ASYNC240 判为阻塞。
+    """
+    return os.path.join(os.path.expanduser(str(cfg.data_dir)), "pg")
+
+
+def _memory_llm(cfg: AppConfig) -> tuple[str, str, str, str]:
+    """抽取模型：显式配置优先；否则沿用主模型（仅 OpenAI 兼容端点）。
+
+    Anthropic/Gemini 原生模式没有 OpenAI 兼容地址，必须另配 ``memory_llm_base_url``，
+    否则返回空 base_url，调用方据此跳过启动（计划 §7）。
+    """
+    provider = cfg.memory_llm_provider or "openai"
+    model = cfg.memory_llm_model or cfg.llm_model
+    key = cfg.memory_llm_api_key or cfg.llm_api_key
+    base = cfg.memory_llm_base_url
+    if not base and cfg.api_mode in ("", "chat_completions", "responses"):
+        base = cfg.llm_base_url
+    return provider, model, key, base
+
+
+async def _start_memory(cfg: AppConfig, business_dsn: str) -> tuple[Any | None, Any | None]:
+    """返回 (MemoryPort, Hindsight 进程句柄)；不可用时返回 (None, None)。"""
+    if not cfg.memory_enabled:
+        return None, None
+
+    from devprompt_ai.harness.hindsight import HindsightMemory
+    from devprompt_ai.memory.hindsight_process import HindsightConfig, HindsightProcess
+
+    if cfg.memory_base_url:
+        return (
+            HindsightMemory(
+                base_url=cfg.memory_base_url,
+                api_key=cfg.memory_api_key or None,
+                timeout_seconds=cfg.memory_timeout_seconds,
+            ),
+            None,
+        )
+
+    provider, model, key, base = _memory_llm(cfg)
+    if not key and not base:
+        logger.info("memory.skipped", extra={"reason": "llm_endpoint_missing"})
+        return None, None
+
+    from devprompt_ai.memory.pg0_process import HINDSIGHT_DATABASE, ensure_database
+
+    try:
+        hindsight_dsn = await ensure_database(business_dsn, HINDSIGHT_DATABASE)
+        process = HindsightProcess(
+            HindsightConfig(
+                data_dir=os.path.join(_data_dir(cfg), "hindsight"),
+                database_url=hindsight_dsn,
+                timeout_seconds=cfg.memory_start_timeout_seconds,
+                command=cfg.memory_command,
+                llm_provider=provider,
+                llm_model=model,
+                llm_api_key=key,
+                llm_base_url=base,
+                hf_endpoint=cfg.memory_hf_endpoint,
+            )
+        )
+        base_url = await asyncio.to_thread(process.start)
+    except Exception:  # noqa: BLE001 - 记忆不可用不阻断启动
+        logger.warning("memory.start_failed", exc_info=True)
+        return None, None
+    if base_url is None:
+        return None, None
+    return (
+        HindsightMemory(
+            base_url=base_url,
+            api_key=cfg.memory_api_key or None,
+            timeout_seconds=cfg.memory_timeout_seconds,
+        ),
+        process,
+    )
+
+
 async def build_default(cfg: AppConfig) -> ForgeService:
-    """默认组装（CLI/开发态；Web 复用同一函数，MUST-10）。"""
+    """默认组装（CLI/开发态；Web 复用同一函数）。存储唯一后端：PostgreSQL。"""
     from devprompt_ai.decision.fallback import create_decider
+    from devprompt_ai.harness.llm import configure_routing_stats
+    from devprompt_ai.harness.memory_notes import MemoryProjectNotes
     from devprompt_ai.harness.models_client import OpenAIModelsFetcher
     from devprompt_ai.harness.obs.traced_ports import (
         TracedDecider,
@@ -4337,25 +4321,47 @@ async def build_default(cfg: AppConfig) -> ForgeService:
         TracedSymbolProvider,
     )
     from devprompt_ai.harness.output_store import cleanup as cleanup_raw_outputs
-    from devprompt_ai.memory.project_note_store import SQLiteProjectNoteStore
-    from devprompt_ai.memory.session_store import SQLiteSessionStore
-    from devprompt_ai.memory.startup_safety_check import run_startup_safety_check
-    from devprompt_ai.memory.token_ledger import SQLiteTokenLedger as _TokenLedger
-    from devprompt_ai.memory.turn_store import SQLiteTurnStore
+    from devprompt_ai.memory.pg.pool import create_pool
+    from devprompt_ai.memory.pg.routing_stats import PgRoutingStats
+    from devprompt_ai.memory.pg.schema import init_schema
+    from devprompt_ai.memory.pg.session_store import PgSessionStore
+    from devprompt_ai.memory.pg.startup_safety import run_startup_safety_check
+    from devprompt_ai.memory.pg.token_ledger import PgTokenLedger
+    from devprompt_ai.memory.pg.turn_store import PgTurnStore
+    from devprompt_ai.memory.pg0_process import Pg0Config, Pg0Process
     from devprompt_ai.obs import registry as obs_registry
 
-    # N-1 启动自愈：必须在任何 Manager 打开库之前跑，坏行隔离才有意义
-    run_startup_safety_check(cfg.db_path)
     # C3：清掉上一进程遗留的超时工件（内容已在卡片指针过期后无意义）
     cleanup_raw_outputs()
 
-    sessions = SQLiteSessionStore(cfg.db_path)
+    # 存储（2026-11-30）：PostgreSQL 唯一后端。pg0 起不来是硬失败——
+    # SQLite 实现已删除，回落路径不存在，继续启动只会在第一次读写时崩。
+    db_process = Pg0Process(Pg0Config(data_dir=_pg_data_dir(cfg)))
+    business_dsn = db_process.start()
+    pool = await create_pool(business_dsn)
+    await init_schema(pool)
+    configure_routing_stats(PgRoutingStats(pool))
+    await run_startup_safety_check(pool)
+
+    memory, hindsight_process = await _start_memory(cfg, business_dsn)
+
+    from devprompt_ai.memory.pg.migrate_from_sqlite import auto_migrate
+
+    migration = await auto_migrate(pool, _data_dir(cfg), memory)
+    if not migration.ok:
+        logger.warning(
+            "storage.migration_skipped",
+            extra={"reason": migration.skipped, "notes": migration.notes},
+        )
+
+    sessions: Any = PgSessionStore(pool)
+    turns: Any = PgTurnStore(pool)
+    ledger: Any = PgTokenLedger(pool)
+
     await sessions.init_schema()
-    obs = obs_registry.build_obs_modules(cfg)
+    obs = obs_registry.build_obs_modules(cfg, pool)
     await obs.startup()
     command_runner = TracedRunner(LocalCommandRunner(), obs.collector)
-    # Reflection（2026-11-22）：默认关闭；开启才构造适配器（与设置热更新共用同一构造器）
-    reflection = _make_reflection(cfg)
     service = ForgeService(
         cfg=cfg,
         decider=TracedDecider(create_decider(cfg), obs.collector),
@@ -4368,11 +4374,26 @@ async def build_default(cfg: AppConfig) -> ForgeService:
             SymbolTableProvider(LocalCommandRunner()), obs.collector
         ),
         catalog_fetcher=OpenAIModelsFetcher(),
-        turns=SQLiteTurnStore(cfg.db_path),
-        notes=SQLiteProjectNoteStore(cfg.db_path),
-        reflection=reflection,
-        token_ledger=_TokenLedger(cfg.db_path),
+        turns=turns,
+        notes=MemoryProjectNotes(memory) if memory is not None else None,
+        memory=memory,
+        token_ledger=ledger,
         trace=obs.collector,
+        pool=pool,
     )
     service.obs = obs
+    # 目录快照进进程内缓存：effective_window 等同步入口不再触库
+    service._catalog_cache = await PgModelCatalogStore(pool).read_all()
+    # 进程句柄必须被服务持有：被 GC 回收会连带停掉内嵌 PostgreSQL / Hindsight。
+    service._db_process = db_process
+    service._hindsight_process = hindsight_process
+    atexit.register(_stop_processes, hindsight_process, db_process)
     return service
+
+
+def _stop_processes(hindsight: Any | None, db_process: Any | None) -> None:
+    """进程退出时按「先引擎后数据库」顺序关停。"""
+    for proc in (hindsight, db_process):
+        if proc is not None:
+            with contextlib.suppress(Exception):
+                proc.stop()

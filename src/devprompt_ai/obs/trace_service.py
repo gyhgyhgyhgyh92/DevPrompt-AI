@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from devprompt_ai.domain.obs.contract.query import TraceQuery
 from devprompt_ai.domain.obs.contract.trace import TraceEvent, TraceSummary
 from devprompt_ai.domain.obs.trace.tree import build_tree, flatten_preview
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
 
 
 class TraceService:
-    def __init__(self, store: SQLiteTraceStore, collector: Any, *, enabled: bool = True) -> None:
+    def __init__(self, store: Any, collector: Any, *, enabled: bool = True) -> None:
         self._store = store
         self._collector = collector
         self.enabled = enabled
@@ -21,7 +20,7 @@ class TraceService:
         await self._store.cleanup_expired(retention_days)
 
     async def list_traces(self, session_id: str, *, limit: int = 200) -> list[TraceSummary]:
-        return await self._store.list_traces(session_id, limit=limit)
+        return cast(list[TraceSummary], await self._store.list_traces(session_id, limit=limit))
 
     async def query_events(self, query: TraceQuery) -> tuple[list[dict[str, Any]], bool, int]:
         events, has_more, cursor = await self._store.query_events(query)
@@ -32,7 +31,7 @@ class TraceService:
         return build_tree(events, full=full)
 
     async def get_event(self, event_id: str) -> TraceEvent | None:
-        return await self._store.get_event(event_id)
+        return cast(TraceEvent | None, await self._store.get_event(event_id))
 
     async def flush(self) -> None:
         await self._collector.flush_all()
