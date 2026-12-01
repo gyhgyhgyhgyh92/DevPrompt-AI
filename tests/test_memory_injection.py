@@ -12,11 +12,11 @@ from devprompt_ai.domain.generate.ports import (
     GenerationContext,
     VariantDraft,
 )
-from devprompt_ai.memory.project_notes import read_notes
 from devprompt_ai.service import ForgeService
 from test_service import (
     FakeDecider,
     FakeGenerator,
+    FakePool,
     FakeReader,
     FakeRunner,
     FakeStore,
@@ -50,6 +50,7 @@ def _service_with_generator(gen: GeneratePort, existing: set[str]) -> ForgeServi
         generator=gen,
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
     return svc
 
@@ -89,11 +90,10 @@ async def test_l1_session_memory_off_fresh_session_completes() -> None:
 
 async def test_l2_project_notes_off_flow_completes() -> None:
     """L2 项目 notes 关闭：notes 为空/缺失时流程完成，生成上下文缺失该层不崩溃。"""
-    # 层关闭注入：FakeRunner 对 git notes 命令无路由 → 空输出 = 无 notes
-    assert await read_notes("C:/repo", FakeRunner()) == []
-
+    # 层关闭注入：不传 notes → L2 整层旁路（SQLite 项目记忆已迁到 Hindsight）
     gen = RecordingGenerator()
     svc = _service_with_generator(gen, existing={"src/ui/button.tsx", "src/ui/button.test.tsx"})
+    assert svc._notes is None  # noqa: SLF001
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
     assert snap.status == "done"
     assert snap.state == "DONE"
@@ -126,8 +126,6 @@ async def test_l2_project_notes_off_flow_completes() -> None:
             "images",
             # 2026-11-21 扩展能力：命中技能正文（无命中为空串）
             "skill_block",
-            # 2026-11-22 Reflection：历史经验区块（未启用/无命中为空串）
-            "reflection_block",
         }
         assert dumped["clarifications"] == {}
         assert "note" not in dumped["memory_block"]

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { Activity, Info, Palette, Plug, Settings, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { Activity, Info, Palette, Plug, Settings, ShieldCheck, X } from 'lucide-react'
 import { getSettings } from '../../api/endpoints'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useSettingsStore } from '../../stores/useSettingsStore'
@@ -10,7 +10,6 @@ import { AppearancePanel } from './AppearancePanel'
 import { errorMessage } from './errorMessage'
 import { ExtensionsPanel } from './ExtensionsPanel'
 import { ModelServicePanel } from './ModelServicePanel'
-import { ReflectionPanel } from './ReflectionPanel'
 import { SecurityPanel } from './SecurityPanel'
 import styles from './settings.module.css'
 import { makeS } from '../../utils/css'
@@ -25,7 +24,7 @@ export interface SettingsModalProps {
 }
 
 /** 弹窗内可切换的面板；左侧导航里的可观测性项是跳转入口（独立页面），不属此列。 */
-type PanelKey = 'model-service' | 'appearance' | 'reflection' | 'security' | 'extensions' | 'about'
+type PanelKey = 'model-service' | 'appearance' | 'security' | 'extensions' | 'about'
 type NavKey = PanelKey | 'observability'
 
 /** 可观测性独立页面路由（内容唯一一份，弹窗内不再展开，MUST-10）。 */
@@ -34,7 +33,6 @@ const OBSERVABILITY_ROUTE = '/observability'
 const NAV_KEYS: NavKey[] = [
   'model-service',
   'appearance',
-  'reflection',
   'observability',
   'security',
   'extensions',
@@ -48,7 +46,6 @@ const NAV_KEYS: NavKey[] = [
 const TAB_ICONS: Record<NavKey, typeof Settings> = {
   'model-service': Settings,
   appearance: Palette,
-  reflection: Sparkles,
   observability: Activity,
   security: ShieldCheck,
   extensions: Plug,
@@ -182,7 +179,6 @@ export function SettingsModal(props: SettingsModalProps) {
             ) : null}
             {activeTab === 'model-service' ? <ModelServicePanel /> : null}
             {activeTab === 'appearance' ? <AppearancePanel /> : null}
-            {activeTab === 'reflection' ? <ReflectionPanel /> : null}
             {activeTab === 'security' ? <SecurityPanel /> : null}
             {activeTab === 'extensions' ? <ExtensionsPanel /> : null}
             {activeTab === 'about' ? <AboutPanel /> : null}
