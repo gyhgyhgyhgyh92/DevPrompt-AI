@@ -7,9 +7,8 @@ import time
 from typing import Any
 
 import pytest
-from helpers import create_container, percentile
+from helpers import create_container, patch_runtime, percentile
 
-from conftest import patch_runtime
 from devprompt_ai.runtime.events import EventBus, EventSink
 
 pytestmark = [pytest.mark.e2e]

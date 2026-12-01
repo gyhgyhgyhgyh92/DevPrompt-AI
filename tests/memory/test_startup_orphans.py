@@ -1,138 +1,125 @@
-"""启动期孤儿 turn 扫描（2026-11-04）。
+"""启动期孤儿 turn 扫描（PostgreSQL，2026-11-30）。
 
 进程在 agentic 循环里被强杀会留下「turn 停在 AGENTIC / 会话停在活跃态」的组合，
 此后 start_turn 会一直拒绝（6001）。这里锁死四条行为：超时收尾、未超时不动、
-终态不动、会话版本号自增。
+终态不动、会话版本号自增；另外锁定写锁接管后的立即收尾。
 """
 
 from __future__ import annotations
 
-import sqlite3
+from typing import Any
 
-import pytest
-
-from devprompt_ai.memory.schema import SESSIONS_DDL, TURNS_DDL
-from devprompt_ai.memory.startup_safety_check import (
-    _abort_orphan_turns,
+from devprompt_ai.memory.pg.startup_safety import (
     abort_orphans_after_lock_takeover,
+    run_startup_safety_check,
 )
 
 
-@pytest.fixture()
-def conn() -> sqlite3.Connection:
-    connection = sqlite3.connect(":memory:")
-    connection.executescript(SESSIONS_DDL)
-    connection.executescript(TURNS_DDL)
-    return connection
-
-
-def _insert_turn(
-    conn: sqlite3.Connection, *, turn_id: str, session_id: str, state: str, age: str
+async def _insert_turn(
+    pg_pool: Any, *, turn_id: str, session_id: str, state: str, age_minutes: int
 ) -> None:
-    conn.execute(
-        "INSERT INTO forge_turns (turn_id, session_id, turn_index, state, input, created_at) "
-        "VALUES (?, ?, 0, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now', ?))",
-        (turn_id, session_id, state, "句子", age),
+    await pg_pool.execute(
+        "INSERT INTO forge_turns (turn_id, session_id, turn_index, state, input, created_at)"
+        " VALUES ($1, $2, 0, $3, '句子',"
+        " to_char(now() - make_interval(mins => $4),"
+        '         \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\'))',
+        turn_id,
+        session_id,
+        state,
+        age_minutes,
     )
 
 
-def _insert_session(conn: sqlite3.Connection, *, session_id: str, state: str) -> None:
-    conn.execute(
-        "INSERT INTO forge_sessions (session_id, user_id, state, version, payload) "
-        "VALUES (?, 'local', ?, 3, '{}')",
-        (session_id, state),
+async def _insert_session(pg_pool: Any, *, session_id: str, state: str) -> None:
+    await pg_pool.execute(
+        "INSERT INTO forge_sessions (session_id, user_id, state, version, payload)"
+        " VALUES ($1, 'local', $2, 3, '{}')",
+        session_id,
+        state,
     )
 
 
-def _state_of(conn: sqlite3.Connection, table: str, key: str, value: str) -> str:
-    row = conn.execute(f"SELECT state FROM {table} WHERE {key} = ?", (value,)).fetchone()
+async def _state_of(pg_pool: Any, table: str, key: str, value: str) -> str:
+    row = await pg_pool.fetchval(f"SELECT state FROM {table} WHERE {key} = $1", value)  # noqa: S608
     assert row is not None
-    return str(row[0])
+    return str(row)
 
 
-def test_stale_agentic_turn_is_aborted(conn: sqlite3.Connection) -> None:
-    _insert_session(conn, session_id="s-old", state="AGENTIC")
-    _insert_turn(conn, turn_id="t-old", session_id="s-old", state="AGENTIC", age="-40 minutes")
+async def test_stale_agentic_turn_is_aborted(pg_pool: Any) -> None:
+    await _insert_session(pg_pool, session_id="s-old", state="AGENTIC")
+    await _insert_turn(
+        pg_pool, turn_id="t-old", session_id="s-old", state="AGENTIC", age_minutes=40
+    )
 
-    affected = _abort_orphan_turns(conn)
+    report = await run_startup_safety_check(pg_pool)
 
-    assert affected == 1
-    assert _state_of(conn, "forge_turns", "turn_id", "t-old") == "ABORTED"
-    assert _state_of(conn, "forge_sessions", "session_id", "s-old") == "ABORTED"
+    assert "orphan_session:1" in report.repaired
+    assert await _state_of(pg_pool, "forge_turns", "turn_id", "t-old") == "ABORTED"
+    assert await _state_of(pg_pool, "forge_sessions", "session_id", "s-old") == "ABORTED"
 
 
-def test_fresh_turn_is_left_alone(conn: sqlite3.Connection) -> None:
+async def test_fresh_turn_is_left_alone(pg_pool: Any) -> None:
     """一分钟前的 turn 可能正在跑，不能被误杀。"""
-    _insert_session(conn, session_id="s-new", state="AGENTIC")
-    _insert_turn(conn, turn_id="t-new", session_id="s-new", state="AGENTIC", age="-1 minutes")
+    await _insert_session(pg_pool, session_id="s-new", state="AGENTIC")
+    await _insert_turn(pg_pool, turn_id="t-new", session_id="s-new", state="AGENTIC", age_minutes=1)
 
-    assert _abort_orphan_turns(conn) == 0
-    assert _state_of(conn, "forge_turns", "turn_id", "t-new") == "AGENTIC"
-    assert _state_of(conn, "forge_sessions", "session_id", "s-new") == "AGENTIC"
+    await run_startup_safety_check(pg_pool)
 
-
-def test_terminal_turn_is_untouched(conn: sqlite3.Connection) -> None:
-    _insert_session(conn, session_id="s-done", state="DONE")
-    _insert_turn(conn, turn_id="t-done", session_id="s-done", state="DONE", age="-90 minutes")
-
-    assert _abort_orphan_turns(conn) == 0
-    assert _state_of(conn, "forge_turns", "turn_id", "t-done") == "DONE"
-    assert _state_of(conn, "forge_sessions", "session_id", "s-done") == "DONE"
+    assert await _state_of(pg_pool, "forge_turns", "turn_id", "t-new") == "AGENTIC"
+    assert await _state_of(pg_pool, "forge_sessions", "session_id", "s-new") == "AGENTIC"
 
 
-def test_session_version_bumps_so_later_cas_does_not_conflict(conn: sqlite3.Connection) -> None:
-    _insert_session(conn, session_id="s-bump", state="GENERATING")
-    _insert_turn(conn, turn_id="t-bump", session_id="s-bump", state="INIT", age="-45 minutes")
+async def test_terminal_turn_is_untouched(pg_pool: Any) -> None:
+    await _insert_session(pg_pool, session_id="s-done", state="DONE")
+    await _insert_turn(pg_pool, turn_id="t-done", session_id="s-done", state="DONE", age_minutes=90)
 
-    _abort_orphan_turns(conn)
+    await run_startup_safety_check(pg_pool)
 
-    row = conn.execute(
+    assert await _state_of(pg_pool, "forge_turns", "turn_id", "t-done") == "DONE"
+    assert await _state_of(pg_pool, "forge_sessions", "session_id", "s-done") == "DONE"
+
+
+async def test_session_version_bumps_so_later_cas_does_not_conflict(pg_pool: Any) -> None:
+    await _insert_session(pg_pool, session_id="s-bump", state="GENERATING")
+    await _insert_turn(pg_pool, turn_id="t-bump", session_id="s-bump", state="INIT", age_minutes=45)
+
+    await run_startup_safety_check(pg_pool)
+
+    row = await pg_pool.fetchrow(
         "SELECT state, version FROM forge_sessions WHERE session_id = 's-bump'"
-    ).fetchone()
+    )
     assert row is not None
-    assert row[0] == "ABORTED"
-    assert row[1] == 4  # 原 version 3 + 1
+    assert row["state"] == "ABORTED"
+    assert row["version"] == 4  # 原 version 3 + 1
 
 
-def test_asking_session_is_not_treated_as_orphan(conn: sqlite3.Connection) -> None:
-    """ASKING 是等用户，不是执行中：即便 turn 很旧也不能被收尾。"""
-    _insert_session(conn, session_id="s-ask", state="ASKING")
-    _insert_turn(conn, turn_id="t-ask", session_id="s-ask", state="INIT", age="-120 minutes")
+async def test_asking_session_is_not_treated_as_orphan(pg_pool: Any) -> None:
+    """ASKING 是等用户，不是执行中：即便 turn 很旧也不能收尾会话。"""
+    await _insert_session(pg_pool, session_id="s-ask", state="ASKING")
+    await _insert_turn(pg_pool, turn_id="t-ask", session_id="s-ask", state="INIT", age_minutes=120)
 
-    assert _abort_orphan_turns(conn) == 0
-    assert _state_of(conn, "forge_sessions", "session_id", "s-ask") == "ASKING"
+    report = await run_startup_safety_check(pg_pool)
+
+    assert "orphan_session:1" not in report.repaired
+    assert await _state_of(pg_pool, "forge_sessions", "session_id", "s-ask") == "ASKING"
 
 
-def test_lock_takeover_aborts_fresh_turn_immediately(tmp_path: object) -> None:
+async def test_lock_takeover_aborts_fresh_turn_immediately(pg_pool: Any) -> None:
     """写锁接管后 5 分钟前的崩溃 turn 也必须立即收尾，不等 30 分钟兜底。"""
-    from pathlib import Path
+    await _insert_session(pg_pool, session_id="s-crash", state="AGENTIC")
+    await _insert_turn(
+        pg_pool, turn_id="t-crash", session_id="s-crash", state="AGENTIC", age_minutes=5
+    )
 
-    db = Path(str(tmp_path)) / "fresh.db"  # type: ignore[operator]
-    with sqlite3.connect(str(db)) as conn:
-        conn.executescript(SESSIONS_DDL)
-        conn.executescript(TURNS_DDL)
-        _insert_session(conn, session_id="s-crash", state="AGENTIC")
-        _insert_turn(
-            conn, turn_id="t-crash", session_id="s-crash", state="AGENTIC", age="-5 minutes"
-        )
-
-    assert abort_orphans_after_lock_takeover(str(db)) == 1
-    with sqlite3.connect(str(db)) as conn:
-        assert _state_of(conn, "forge_turns", "turn_id", "t-crash") == "ABORTED"
-        assert _state_of(conn, "forge_sessions", "session_id", "s-crash") == "ABORTED"
+    assert await abort_orphans_after_lock_takeover(pg_pool) == 1
+    assert await _state_of(pg_pool, "forge_turns", "turn_id", "t-crash") == "ABORTED"
+    assert await _state_of(pg_pool, "forge_sessions", "session_id", "s-crash") == "ABORTED"
 
 
-def test_lock_takeover_leaves_waiting_session_untouched(tmp_path: object) -> None:
+async def test_lock_takeover_leaves_waiting_session_untouched(pg_pool: Any) -> None:
     """立即收尾只针对执行中状态，等用户态不能被误杀。"""
-    from pathlib import Path
+    await _insert_session(pg_pool, session_id="s-wait", state="ASKING")
+    await _insert_turn(pg_pool, turn_id="t-wait", session_id="s-wait", state="INIT", age_minutes=5)
 
-    db = Path(str(tmp_path)) / "wait.db"  # type: ignore[operator]
-    with sqlite3.connect(str(db)) as conn:
-        conn.executescript(SESSIONS_DDL)
-        conn.executescript(TURNS_DDL)
-        _insert_session(conn, session_id="s-wait", state="ASKING")
-        _insert_turn(conn, turn_id="t-wait", session_id="s-wait", state="INIT", age="-5 minutes")
-
-    assert abort_orphans_after_lock_takeover(str(db)) == 0
-    with sqlite3.connect(str(db)) as conn:
-        assert _state_of(conn, "forge_sessions", "session_id", "s-wait") == "ASKING"
+    assert await abort_orphans_after_lock_takeover(pg_pool) == 0
+    assert await _state_of(pg_pool, "forge_sessions", "session_id", "s-wait") == "ASKING"

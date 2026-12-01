@@ -1,30 +1,18 @@
-"""模型目录落库测试：写入→读回、复合主键覆盖、损坏数据不崩。
-
-用临时 SQLite 文件（``DEVPROMPT_SETTINGS_DB`` 指向），不碰用户真实数据。
-"""
+"""模型目录落库测试（PostgreSQL）：写入→读回、复合主键覆盖、损坏数据不崩。"""
 
 from __future__ import annotations
 
-import sqlite3
-from collections.abc import Iterator
-from pathlib import Path
+from typing import Any
 
 import pytest
 
 from devprompt_ai.domain.model_catalog.catalog import ModelCatalogItem
-from devprompt_ai.memory.model_catalog_store import (
-    ModelCatalogStoreError,
-    catalog_db_enabled,
-    read_model_catalog,
-    write_model_catalog,
-)
+from devprompt_ai.memory.pg.model_catalog_store import PgModelCatalogStore
 
 
-@pytest.fixture
-def db_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    path = tmp_path / "catalog.db"
-    monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", str(path))
-    yield path
+@pytest.fixture()
+def store(pg_pool: Any) -> PgModelCatalogStore:
+    return PgModelCatalogStore(pg_pool)
 
 
 def _item(model_id: str, window: int | None = 1_048_576) -> ModelCatalogItem:
@@ -37,91 +25,82 @@ def _item(model_id: str, window: int | None = 1_048_576) -> ModelCatalogItem:
     )
 
 
-def _set_payload(db_file: Path, payload: str) -> None:
-    conn = sqlite3.connect(str(db_file))
-    conn.execute("UPDATE model_catalog SET payload_json = ?", (payload,))
-    conn.commit()
-    conn.close()
+async def _set_payload(pg_pool: Any, payload: str) -> None:
+    await pg_pool.execute("UPDATE model_catalog SET payload_json = $1", payload)
 
 
 class TestRoundTrip:
-    def test_write_then_read(self, db_file: Path) -> None:
-        fetched_at = write_model_catalog("deepseek", "https://api.deepseek.com", [_item("a")])
+    async def test_write_then_read(self, store: PgModelCatalogStore) -> None:
+        fetched_at = await store.write("deepseek", "https://api.deepseek.com", [_item("a")])
         assert fetched_at
-        items, read_at = read_model_catalog("deepseek", "https://api.deepseek.com")
+        items, read_at = await store.read("deepseek", "https://api.deepseek.com")
         assert [i.model_id for i in items] == ["a"]
         assert items[0].max_context_length == 1_048_576
         assert items[0].context_window_tiers == (1_048_576,)
         assert items[0].source == "remote"
         assert read_at == fetched_at
 
-    def test_survives_new_connection(self, db_file: Path) -> None:
+    async def test_survives_new_connection(self, store: PgModelCatalogStore) -> None:
         """落库的意义就是重启不丢——这里用「重新读」近似新进程。"""
-        write_model_catalog("deepseek", "u1", [_item("a")])
-        assert len(read_model_catalog("deepseek", "u1")[0]) == 1
+        await store.write("deepseek", "u1", [_item("a")])
+        assert len((await store.read("deepseek", "u1"))[0]) == 1
+        assert [i.model_id for i in (await store.read_all())[("deepseek", "u1")][0]] == ["a"]
 
-    def test_upsert_replaces_snapshot(self, db_file: Path) -> None:
-        write_model_catalog("deepseek", "u1", [_item("a"), _item("b")])
-        write_model_catalog("deepseek", "u1", [_item("b")])
-        assert [i.model_id for i in read_model_catalog("deepseek", "u1")[0]] == ["b"]
+    async def test_upsert_replaces_snapshot(self, store: PgModelCatalogStore) -> None:
+        await store.write("deepseek", "u1", [_item("a"), _item("b")])
+        await store.write("deepseek", "u1", [_item("b")])
+        assert [i.model_id for i in (await store.read("deepseek", "u1"))[0]] == ["b"]
 
-    def test_provider_and_url_are_independent_keys(self, db_file: Path) -> None:
-        write_model_catalog("deepseek", "u1", [_item("a")])
-        write_model_catalog("zhipu", "u1", [_item("z")])
-        write_model_catalog("deepseek", "u2", [_item("c")])
-        assert [i.model_id for i in read_model_catalog("deepseek", "u1")[0]] == ["a"]
-        assert [i.model_id for i in read_model_catalog("zhipu", "u1")[0]] == ["z"]
-        assert [i.model_id for i in read_model_catalog("deepseek", "u2")[0]] == ["c"]
+    async def test_provider_and_url_are_independent_keys(self, store: PgModelCatalogStore) -> None:
+        await store.write("deepseek", "u1", [_item("a")])
+        await store.write("zhipu", "u1", [_item("z")])
+        await store.write("deepseek", "u2", [_item("c")])
+        assert [i.model_id for i in (await store.read("deepseek", "u1"))[0]] == ["a"]
+        assert [i.model_id for i in (await store.read("zhipu", "u1"))[0]] == ["z"]
+        assert [i.model_id for i in (await store.read("deepseek", "u2"))[0]] == ["c"]
 
-    def test_unknown_key_returns_empty_without_error(self, db_file: Path) -> None:
-        assert read_model_catalog("nobody", "nowhere") == ([], None)
-
-    def test_missing_db_file_returns_empty(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    async def test_unknown_key_returns_empty_without_error(
+        self, store: PgModelCatalogStore
     ) -> None:
-        monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", str(tmp_path / "absent.db"))
-        assert read_model_catalog("deepseek", "u1") == ([], None)
+        assert await store.read("nobody", "nowhere") == ([], None)
 
 
 class TestRobustness:
-    def test_corrupted_payload_yields_empty(self, db_file: Path) -> None:
-        write_model_catalog("deepseek", "u1", [_item("a")])
-        _set_payload(db_file, "{")
-        items, fetched_at = read_model_catalog("deepseek", "u1")
+    async def test_corrupted_payload_yields_empty(
+        self, store: PgModelCatalogStore, pg_pool: Any
+    ) -> None:
+        await store.write("deepseek", "u1", [_item("a")])
+        await _set_payload(pg_pool, "{")
+        items, fetched_at = await store.read("deepseek", "u1")
         assert items == []
         assert fetched_at is not None, "时间戳仍可读，便于 UI 提示上次刷新时间"
 
-    def test_malformed_entries_skipped(self, db_file: Path) -> None:
-        write_model_catalog("deepseek", "u1", [_item("a")])
-        _set_payload(db_file, '[{"model_id": ""}, {"model_id": "ok", "source": "static"}]')
-        items, _ = read_model_catalog("deepseek", "u1")
+    async def test_malformed_entries_skipped(
+        self, store: PgModelCatalogStore, pg_pool: Any
+    ) -> None:
+        await store.write("deepseek", "u1", [_item("a")])
+        await _set_payload(pg_pool, '[{"model_id": ""}, {"model_id": "ok", "source": "static"}]')
+        items, _ = await store.read("deepseek", "u1")
         assert [i.model_id for i in items] == ["ok"]
         assert items[0].source == "static"
 
-    def test_unknown_window_survives(self, db_file: Path) -> None:
-        write_model_catalog("deepseek", "u1", [_item("a", window=None)])
-        items, _ = read_model_catalog("deepseek", "u1")
+    async def test_unknown_window_survives(self, store: PgModelCatalogStore) -> None:
+        await store.write("deepseek", "u1", [_item("a", window=None)])
+        items, _ = await store.read("deepseek", "u1")
         assert items[0].max_context_length is None
         assert items[0].context_window_tiers == ()
 
 
-class TestDisabled:
-    def test_disabled_db_raises_on_write(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", "")
-        with pytest.raises(ModelCatalogStoreError, match="禁用"):
-            write_model_catalog("deepseek", "u1", [_item("a")])
-
-    def test_disabled_db_read_is_quiet(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", "")
-        assert read_model_catalog("deepseek", "u1") == ([], None)
-        assert catalog_db_enabled() is False
-
-
 class TestNoSecretsInSchema:
-    def test_table_has_no_key_column(self, db_file: Path) -> None:
+    async def test_table_has_no_key_column(self, store: PgModelCatalogStore, pg_pool: Any) -> None:
         """表结构里绝不能出现 api_key 之类的列（MUST-19）。"""
-        write_model_catalog("deepseek", "u1", [_item("a")])
-        conn = sqlite3.connect(str(db_file))
-        cols = {row[1] for row in conn.execute("PRAGMA table_info(model_catalog)")}
-        conn.close()
-        assert cols == {"provider_key", "base_url", "payload_json", "fetched_at"}
+        await store.write("deepseek", "u1", [_item("a")])
+        rows = await pg_pool.fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'model_catalog'"
+        )
+        assert {str(row["column_name"]) for row in rows} == {
+            "provider_key",
+            "base_url",
+            "payload_json",
+            "fetched_at",
+        }

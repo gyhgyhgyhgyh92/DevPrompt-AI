@@ -1,4 +1,4 @@
-"""Trace 存储：写入、查询、聚合与保留期清理。"""
+"""Trace 存储（PostgreSQL）：写入、查询、聚合与保留期清理。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 from devprompt_ai.domain.obs.contract.query import AggregateQuery, TraceQuery
 from devprompt_ai.domain.obs.contract.trace import TraceEvent, TraceKind
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 
 
 def _event(
@@ -33,9 +33,8 @@ def _event(
     )
 
 
-async def test_trace_store_roundtrip_and_aggregate(tmp_path: Any) -> None:
-    store = SQLiteTraceStore(str(tmp_path / "obs.db"))
-    await store.init_schema()
+async def test_trace_store_roundtrip_and_aggregate(pg_pool: Any) -> None:
+    store = PgTraceStore(pg_pool)
     await store.append_events(
         [_event(1, TraceKind.ACTION_END.value), _event(2, TraceKind.LLM_RESULT.value)]
     )
@@ -59,12 +58,11 @@ async def test_trace_store_roundtrip_and_aggregate(tmp_path: Any) -> None:
     assert summaries[0].input_hash == "hash1"
 
 
-async def test_trace_store_query_is_turn_major_and_paged(tmp_path: Any) -> None:
+async def test_trace_store_query_is_turn_major_and_paged(pg_pool: Any) -> None:
     """D-01：会话级查询按轮次升序，offset 游标跨 trace 分页无重漏。"""
     import dataclasses
 
-    store = SQLiteTraceStore(str(tmp_path / "obs.db"))
-    await store.init_schema()
+    store = PgTraceStore(pg_pool)
     base = _event(1, TraceKind.ACTION_END.value)
     events = [
         dataclasses.replace(
@@ -93,9 +91,8 @@ async def test_trace_store_query_is_turn_major_and_paged(tmp_path: Any) -> None:
     assert len({event.event_id for event in combined}) == 6
 
 
-async def test_trace_store_cleanup_expired(tmp_path: Any) -> None:
-    store = SQLiteTraceStore(str(tmp_path / "obs.db"))
-    await store.init_schema()
+async def test_trace_store_cleanup_expired(pg_pool: Any) -> None:
+    store = PgTraceStore(pg_pool)
     await store.append_events(
         [_event(1, TraceKind.ACTION_END.value, started_at="2020-01-01T00:00:00.000Z")]
     )

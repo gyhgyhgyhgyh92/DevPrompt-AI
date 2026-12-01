@@ -1,8 +1,9 @@
-"""Trace 采集集成：直接调用 ForgeService 也能产生完整事件链。"""
+"""Trace 采集集成：直接调用 ForgeService 也能产生完整事件链。
+
+存储（2026-11-30）：Trace 落 PostgreSQL（pg_pool），假件复用 test_agent_loop。
+"""
 
 from __future__ import annotations
-
-from typing import Any
 
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.agent.action import AgentAction
@@ -15,16 +16,21 @@ from devprompt_ai.harness.obs.traced_ports import (
     TracedRunner,
 )
 from devprompt_ai.harness.process import SymbolTableProvider
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.service import ForgeService
-from test_agent_loop import ScriptedDecider, _action
-from test_service import FakeGenerator, FakeReader, FakeRunner, FakeStore, _symbols
+from test_agent_loop import (
+    FakeGenerator,
+    FakeReader,
+    FakeRunner,
+    FakeStore,
+    ScriptedDecider,
+    _action,
+    _symbols,
+)
 
 
-async def test_direct_optimize_records_full_trace(tmp_path: Any) -> None:
-    db = str(tmp_path / "obs.db")
-    store = SQLiteTraceStore(db)
-    await store.init_schema()
+async def test_direct_optimize_records_full_trace(pg_pool) -> None:  # type: ignore[no-untyped-def]
+    store = PgTraceStore(pg_pool)
     collector = TraceCollectorImpl(store, buffer_size=100)
     decider = ScriptedDecider(
         actions=[
@@ -44,6 +50,7 @@ async def test_direct_optimize_records_full_trace(tmp_path: Any) -> None:
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
         trace=collector,
+        pool=pg_pool,
     )
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="req-1")
     await collector.flush_all()

@@ -9,7 +9,15 @@ import pytest
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.generate.ports import GenerationContext, VariantDraft
 from devprompt_ai.service import ForgeService
-from test_service import FakeDecider, FakeGenerator, FakeReader, FakeRunner, FakeStore, _symbols
+from test_service import (
+    FakeDecider,
+    FakeGenerator,
+    FakePool,
+    FakeReader,
+    FakeRunner,
+    FakeStore,
+    _symbols,
+)
 
 
 class StubGenerator(FakeGenerator):
@@ -39,6 +47,7 @@ def _service(gen: ForgeService | StubGenerator) -> ForgeService:
         generator=gen,  # type: ignore[arg-type]
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
 
 
@@ -96,6 +105,7 @@ async def _service_with_data() -> tuple[ForgeService, dict[str, Any]]:
         generator=FakeGenerator(),
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
     await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
     return svc, {}
@@ -137,6 +147,7 @@ async def test_llm_digest_collapses_dropped_turns(monkeypatch: pytest.MonkeyPatc
         generator=FakeGenerator(),
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
     out = await svc._maybe_llm_digest(  # noqa: SLF001 - 直测私有装配逻辑
         _session_stub(),
@@ -207,6 +218,7 @@ async def test_context_layers_off_skips_delta() -> None:
         generator=gen,
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
     await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
 
@@ -236,6 +248,7 @@ async def test_tail_anchor_injected_after_compaction() -> None:
         generator=gen,
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
     await svc.optimize(
         "local", ".", f"把提交按钮改成 primary-500，{'保留现有布局与文案' * 40}", request_id="r1"
@@ -359,6 +372,7 @@ async def test_quiet_abort_settles_turn_memory() -> None:
         generator=BoomGenerator(),
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
     with pytest.raises(RuntimeError, match="boom"):
         await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")

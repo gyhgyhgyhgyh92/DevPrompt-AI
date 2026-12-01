@@ -16,10 +16,9 @@ from helpers import FakeStack, build_stack
 
 from devprompt_ai.config import AppConfig
 from devprompt_ai.harness.obs.trace_collector import TraceCollectorImpl
-from devprompt_ai.interfaces.api import obs_common, runtime_routes
 from devprompt_ai.interfaces.api.app import create_app
-from devprompt_ai.memory.event_store import SQLiteEventStore
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.event_store import PgEventStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.registry import ObsModules, build_obs_modules
 from devprompt_ai.runtime.events import EventBus
 
@@ -33,25 +32,24 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture
-def cfg(tmp_path: Path) -> AppConfig:
-    """隔离配置：临时 DB、三模块全开、告警冷却归零便于断言。"""
+def cfg() -> AppConfig:
+    """隔离配置：三模块全开、告警冷却归零便于断言（库由 pg_pool 提供）。"""
     return AppConfig(  # type: ignore[call-arg]
         _env_file=None,
-        db_path=str(tmp_path / "obs.db"),
         obs_metrics_alert_cooldown_s=0,
     )
 
 
 @pytest.fixture
-async def modules(cfg: AppConfig) -> ObsModules:
-    built = build_obs_modules(cfg)
+async def modules(cfg: AppConfig, pg_pool: Any) -> ObsModules:
+    built = build_obs_modules(cfg, pg_pool)
     await built.startup()
     return built
 
 
 @pytest.fixture
-def trace_store(cfg: AppConfig) -> SQLiteTraceStore:
-    return SQLiteTraceStore(cfg.db_path)
+def trace_store(pg_pool: Any) -> PgTraceStore:
+    return PgTraceStore(pg_pool)
 
 
 @pytest.fixture
@@ -60,15 +58,38 @@ async def collector(modules: ObsModules) -> TraceCollectorImpl:
 
 
 @pytest.fixture
-async def stack(cfg: AppConfig, collector: TraceCollectorImpl) -> FakeStack:
-    return build_stack(cfg, collector)
+async def stack(
+    cfg: AppConfig,
+    collector: TraceCollectorImpl,
+    trace_store: PgTraceStore,
+    pg_pool: Any,
+) -> FakeStack:
+    return build_stack(cfg, collector, trace_store, pg_pool)
 
 
 @pytest.fixture
-async def event_bus(tmp_path: Path) -> EventBus:
-    store = SQLiteEventStore(str(tmp_path / "obs.db"))
+async def event_bus(pg_pool: Any) -> EventBus:
+    store = PgEventStore(pg_pool)
     await store.init_schema()
     return EventBus(store)
+
+
+@pytest.fixture
+def replay_pool(monkeypatch: pytest.MonkeyPatch, pg_pool: Any) -> None:
+    """回放执行器组装 ForgeService 时未传 pool，这里补上测试池。
+
+    shortcut: 仅补连接池，不改回放语义；src 的 ``ReplayExecutionAdapter`` 支持注入
+    池之后删除本夹具（否则技能存储拿到 ``None`` 池，回放必然 AttributeError）。
+    """
+    from devprompt_ai.service import ForgeService
+
+    original = ForgeService.__init__
+
+    def _init(self: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("pool", pg_pool)
+        original(self, **kwargs)
+
+    monkeypatch.setattr(ForgeService, "__init__", _init)
 
 
 @pytest.fixture
@@ -76,36 +97,3 @@ async def api_client() -> AsyncIterator[httpx.AsyncClient]:
     transport = httpx.ASGITransport(app=create_app())
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client
-
-
-class _FakeService:
-    def __init__(self, modules: ObsModules) -> None:
-        self.obs = modules
-        self.config = modules.cfg
-
-
-class _FakeBundle:
-    def __init__(self, bus: EventBus) -> None:
-        self.bus = bus
-
-
-def patch_obs(monkeypatch: pytest.MonkeyPatch, modules: ObsModules) -> None:
-    """让 obs 路由复用测试模块集合（不触发真实 build_default）。"""
-
-    async def _fake_service() -> _FakeService:
-        return _FakeService(modules)
-
-    monkeypatch.setattr(obs_common, "get_service", _fake_service)
-
-
-def patch_runtime(monkeypatch: pytest.MonkeyPatch, modules: ObsModules, bus: EventBus) -> None:
-    """让 `/events` 路由直接读测试 EventBus。"""
-
-    async def _fake_service() -> Any:
-        return _FakeService(modules)
-
-    async def _fake_runtime(*_args: Any, **_kwargs: Any) -> _FakeBundle:
-        return _FakeBundle(bus)
-
-    monkeypatch.setattr(runtime_routes, "get_service", _fake_service)
-    monkeypatch.setattr(runtime_routes, "get_runtime", _fake_runtime)

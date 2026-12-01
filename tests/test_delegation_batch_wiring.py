@@ -11,7 +11,15 @@ from devprompt_ai.domain.agent.work_order import WorkOrder
 from devprompt_ai.domain.models import FlowSession
 from devprompt_ai.harness.process import SymbolTableProvider
 from devprompt_ai.service import ForgeService
-from test_service import FakeDecider, FakeGenerator, FakeReader, FakeRunner, FakeStore, _symbols
+from test_service import (
+    FakeDecider,
+    FakeGenerator,
+    FakePool,
+    FakeReader,
+    FakeRunner,
+    FakeStore,
+    _symbols,
+)
 
 
 def _service() -> ForgeService:
@@ -24,6 +32,7 @@ def _service() -> ForgeService:
         generator=FakeGenerator(),
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=_symbols(),
+        pool=FakePool(),
     )
 
 

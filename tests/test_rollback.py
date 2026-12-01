@@ -14,13 +14,13 @@ import pytest
 
 from devprompt_ai.domain.errors import DevPromptError
 from devprompt_ai.domain.models import TurnRecord
-from devprompt_ai.memory.turn_store import SQLiteTurnStore
+from devprompt_ai.obs.memory_stores import MemoryTurnStore
 from test_service import _service
 
 
-async def _make_three_turns(tmp_path: Any) -> tuple[Any, Any, list[str]]:
-    """第 1 轮走真实流程（DONE），第 2/3 轮直接落库，返回各轮 turn_id。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+async def _make_three_turns() -> tuple[Any, Any, Any, list[str]]:
+    """第 1 轮走真实流程（DONE），第 2/3 轮直接落库，返回 store 与各轮 turn_id。"""
+    turns = MemoryTurnStore()
     svc, store = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
     first = await svc.optimize("local", ".", "第一轮：把提交按钮改成 primary-500", request_id="r1")
     assert first.status == "done"
@@ -32,19 +32,18 @@ async def _make_three_turns(tmp_path: Any) -> tuple[Any, Any, list[str]]:
         await turns.append(
             replace(base, turn_index=index, turn_id=f"turn-{index}", input=f"第{index + 1}轮原句")
         )
-    return svc, store, [base.turn_id, "turn-1", "turn-2"]
+    return svc, store, turns, [base.turn_id, "turn-1", "turn-2"]
 
 
-async def test_rollback_deletes_later_turns_and_rebuilds_data(tmp_path: Any) -> None:
+async def test_rollback_deletes_later_turns_and_rebuilds_data() -> None:
     """撤销到第 1 轮：第 2/3 轮物理消失，会话数据回到第 1 轮完成时。"""
-    svc, store, turn_ids = await _make_three_turns(tmp_path)
+    svc, store, turns, turn_ids = await _make_three_turns()
     session_id = next(iter(store.items))
     first_turn_id = turn_ids[0]
 
     snap = await svc.rollback_to_turn("local", session_id, first_turn_id)
 
     assert snap.status == "done"
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
     remaining = await turns.list_for_session(session_id)
     assert [r.turn_index for r in remaining] == [0]
     session = store.items[session_id]
@@ -54,9 +53,9 @@ async def test_rollback_deletes_later_turns_and_rebuilds_data(tmp_path: Any) -> 
     assert session.data["turn_memory"]["facts"], "第 1 轮取证应进 turn_memory"
 
 
-async def test_rollback_records_event(tmp_path: Any, caplog: Any) -> None:
+async def test_rollback_records_event(caplog: Any) -> None:
     """留痕：session.rolled_back 带 kept/deleted 计数（不记原句，MUST-19）。"""
-    svc, store, turn_ids = await _make_three_turns(tmp_path)
+    svc, store, _turns, turn_ids = await _make_three_turns()
     session_id = next(iter(store.items))
 
     with caplog.at_level(logging.INFO, logger="devprompt.events"):
@@ -68,9 +67,9 @@ async def test_rollback_records_event(tmp_path: Any, caplog: Any) -> None:
     assert getattr(rolled[0], "kept_turns", None) == 1
 
 
-async def test_rollback_rejected_while_session_active(tmp_path: Any) -> None:
+async def test_rollback_rejected_while_session_active() -> None:
     """非终态（反问中等用户）不允许撤销——进行中的轮次正在被写。"""
-    svc, store, turn_ids = await _make_three_turns(tmp_path)
+    svc, store, _turns, turn_ids = await _make_three_turns()
     session_id = next(iter(store.items))
     from devprompt_ai.state import FlowState
 
@@ -80,12 +79,11 @@ async def test_rollback_rejected_while_session_active(tmp_path: Any) -> None:
     assert exc.value.code == 6001
 
 
-async def test_rollback_rejects_foreign_turn(tmp_path: Any) -> None:
+async def test_rollback_rejects_foreign_turn() -> None:
     """轮次不属于该会话：拒绝（防跨会话误删）。"""
-    svc, store, _ = await _make_three_turns(tmp_path)
+    svc, store, turns, _ = await _make_three_turns()
     session_id = next(iter(store.items))
     other = await svc.optimize("local", ".", "另一会话的第一轮", request_id="r9")
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
     others = await turns.list_for_session(other.session_id)
 
     with pytest.raises(DevPromptError) as exc:
@@ -93,9 +91,9 @@ async def test_rollback_rejects_foreign_turn(tmp_path: Any) -> None:
     assert exc.value.code == 1001
 
 
-async def test_delete_after_keeps_baseline_and_before(tmp_path: Any) -> None:
+async def test_delete_after_keeps_baseline_and_before() -> None:
     """存储层直测：delete_after 只删 turn_index 之后的行，返回删除数。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
     first = await svc.optimize("local", ".", "第一轮", request_id="r1")
     records = await turns.list_for_session(first.session_id)

@@ -1,6 +1,6 @@
 """真进程 SSE：`since=N` 只补差、首帧合成快照、id 带 seq、冷启动回填。
 
-事件由测试进程直接写入服务的临时库（WAL 允许多进程写），因此不依赖 LLM。
+事件由测试进程直接写入服务所在的 PostgreSQL 测试库（跨进程共享），因此不依赖 LLM。
 """
 
 from __future__ import annotations
@@ -9,21 +9,27 @@ import asyncio
 import json
 from typing import Any
 
-from devprompt_ai.memory.event_store import SQLiteEventStore
+from devprompt_ai.memory.pg.event_store import PgEventStore
+from devprompt_ai.memory.pg.schema import init_schema
 
 
-def _seed_events(db_path: str, session_id: str, count: int = 3) -> list[int]:
-    store = SQLiteEventStore(db_path)
-
+def _seed_events(dsn: str, session_id: str, count: int = 3) -> list[int]:
     async def _go() -> list[int]:
-        await store.init_schema()
-        seqs: list[int] = []
-        for index in range(count):
-            event = await store.append(
-                session_id, "agent.step", {"index": index, "action": "probe"}, run_id="r-sse"
-            )
-            seqs.append(event.seq)
-        return seqs
+        import asyncpg
+
+        pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2)
+        try:
+            await init_schema(pool)
+            store = PgEventStore(pool)
+            seqs: list[int] = []
+            for index in range(count):
+                event = await store.append(
+                    session_id, "agent.step", {"index": index, "action": "probe"}, run_id="r-sse"
+                )
+                seqs.append(event.seq)
+            return seqs
+        finally:
+            await pool.close()
 
     return asyncio.run(_go())
 
@@ -56,10 +62,9 @@ def _read_frames(
     return frames
 
 
-def test_sse_since_only_replays_newer_events(live_server: Any) -> None:
-    db_path = str(live_server.data_dir / "live.db")
+def test_sse_since_only_replays_newer_events(live_server: Any, live_pg_dsn: str) -> None:
     session_id = "sse-since-case"
-    seqs = _seed_events(db_path, session_id, count=3)
+    seqs = _seed_events(live_pg_dsn, session_id, count=3)
     assert seqs == sorted(seqs) and len(set(seqs)) == 3
 
     # since=seqs[0]：首帧是 seq=0 合成快照，随后只补 seq > 1 的事件
@@ -71,10 +76,9 @@ def test_sse_since_only_replays_newer_events(live_server: Any) -> None:
     assert replayed == [seq for seq in seqs if seq > seqs[0]]
 
 
-def test_sse_full_replay_from_zero(live_server: Any) -> None:
-    db_path = str(live_server.data_dir / "live.db")
+def test_sse_full_replay_from_zero(live_server: Any, live_pg_dsn: str) -> None:
     session_id = "sse-zero-case"
-    seqs = _seed_events(db_path, session_id, count=2)
+    seqs = _seed_events(live_pg_dsn, session_id, count=2)
 
     frames = _read_frames(live_server.client, session_id, since=0, want=3)
     assert frames[0][0] == 0
@@ -83,11 +87,12 @@ def test_sse_full_replay_from_zero(live_server: Any) -> None:
     assert body[0]["type"] == "agent.step"
 
 
-def test_reconnect_with_last_event_id_only_replays_newer(live_server: Any) -> None:
+def test_reconnect_with_last_event_id_only_replays_newer(
+    live_server: Any, live_pg_dsn: str
+) -> None:
     """模拟真实断连：读到一半关闭，再带 Last-Event-ID 重连只补后段。"""
-    db_path = str(live_server.data_dir / "live.db")
     session_id = "sse-reconnect-case"
-    seqs = _seed_events(db_path, session_id, count=4)
+    seqs = _seed_events(live_pg_dsn, session_id, count=4)
 
     # 第一段：读到第 2 条真实事件就主动断开（模拟网络中断）
     first_chunk: list[int] = []
@@ -116,10 +121,9 @@ def test_reconnect_with_last_event_id_only_replays_newer(live_server: Any) -> No
     assert replayed == seqs[2:]
 
 
-def test_cold_backfill_before_seq(live_server: Any) -> None:
-    db_path = str(live_server.data_dir / "live.db")
+def test_cold_backfill_before_seq(live_server: Any, live_pg_dsn: str) -> None:
     session_id = "sse-backfill-case"
-    seqs = _seed_events(db_path, session_id, count=3)
+    seqs = _seed_events(live_pg_dsn, session_id, count=3)
 
     response = live_server.client.get(
         "/api/v1/events",

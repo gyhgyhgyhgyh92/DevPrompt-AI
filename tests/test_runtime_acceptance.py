@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+from typing import Any
 
 from devprompt_ai.domain.agent.work_order import WorkOrder
 from devprompt_ai.domain.context.micro import micro_compact
-from devprompt_ai.memory.event_store import SQLiteEventStore
+from devprompt_ai.memory.pg.event_store import PgEventStore
 from devprompt_ai.runtime.coordinator import DelegationCoordinator
 from devprompt_ai.runtime.events import EventBus, follow
-
-
-def _db(tmp_path: Path) -> str:
-    return str(tmp_path / "accept.db")
 
 
 async def _collect(bus: EventBus, session: str, since: int, *, expect: int) -> list[int]:
@@ -27,8 +23,8 @@ async def _collect(bus: EventBus, session: str, since: int, *, expect: int) -> l
     return seqs
 
 
-async def test_two_devices_see_same_timeline_and_reconnect_resumes(tmp_path: Path) -> None:
-    bus = EventBus(SQLiteEventStore(_db(tmp_path)))
+async def test_two_devices_see_same_timeline_and_reconnect_resumes(pg_pool: Any) -> None:
+    bus = EventBus(PgEventStore(pg_pool))
     session = "s1"
 
     # 设备 A、B 同时订阅（先订阅后生产，模拟真实建连）
@@ -49,12 +45,12 @@ async def test_two_devices_see_same_timeline_and_reconnect_resumes(tmp_path: Pat
     assert await _collect(bus, session, 3, expect=2) == [4, 5], "重连从 since=3 补齐"
 
 
-async def test_two_sessions_fan_out_without_crosstalk(tmp_path: Path) -> None:
+async def test_two_sessions_fan_out_without_crosstalk(pg_pool: Any) -> None:
     """两会话并发订阅+生产：时间线各自独立连续，事件不串流。
 
     真实 HTTP 并发 SSE 已用独立进程验证（同进程 httpx 并发流会随机停推，属客户端限制）。
     """
-    bus = EventBus(SQLiteEventStore(_db(tmp_path)))
+    bus = EventBus(PgEventStore(pg_pool))
 
     async def produce(session: str) -> None:
         for index in range(20):
@@ -71,13 +67,12 @@ async def test_two_sessions_fan_out_without_crosstalk(tmp_path: Path) -> None:
     assert results == [list(range(1, 21)), list(range(1, 21))], "两会话时间线各自独立"
 
 
-async def test_restart_replays_from_disk(tmp_path: Path) -> None:
-    db = _db(tmp_path)
-    first = EventBus(SQLiteEventStore(db))
+async def test_restart_replays_from_store(pg_pool: Any) -> None:
+    first = EventBus(PgEventStore(pg_pool))
     await first.append("s1", "thought", {"text": "before-restart"})
 
     # 模拟进程重启：新建 store/bus，历史仍可读
-    second = EventBus(SQLiteEventStore(db))
+    second = EventBus(PgEventStore(pg_pool))
     events = await second.replay("s1", 0)
 
     assert [event.seq for event in events] == [1]
@@ -94,7 +89,7 @@ def test_long_session_compaction_stays_bounded() -> None:
     assert "microcompacted" in text
 
 
-async def test_write_orders_are_serialized(tmp_path: Path) -> None:
+async def test_write_orders_are_serialized() -> None:
     coordinator = DelegationCoordinator(write_cap=1)
     active = 0
     peak = 0

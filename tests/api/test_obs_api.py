@@ -12,7 +12,7 @@ from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.obs.contract.trace import TraceEvent, TraceKind
 from devprompt_ai.interfaces.api import obs_common
 from devprompt_ai.interfaces.api.app import create_app
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.registry import ObsModules, build_obs_modules
 
 
@@ -42,9 +42,9 @@ class _FakeService:
         self.config = modules.cfg
 
 
-async def _build(tmp_path: Any, **update: Any) -> ObsModules:
-    cfg = AppConfig(_env_file=None, db_path=str(tmp_path / "obs.db"), **update)  # type: ignore[call-arg]
-    modules = build_obs_modules(cfg)
+async def _build(pool: Any, **update: Any) -> ObsModules:
+    cfg = AppConfig(_env_file=None, **update)  # type: ignore[call-arg]
+    modules = build_obs_modules(cfg, pool)
     await modules.startup()
     return modules
 
@@ -64,10 +64,10 @@ def _patch(monkeypatch: pytest.MonkeyPatch, modules: ObsModules) -> None:
 
 
 async def test_trace_api_lists_events_and_detail(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, pg_pool: Any
 ) -> None:
-    modules = await _build(tmp_path)
-    store = SQLiteTraceStore(modules.cfg.db_path)
+    modules = await _build(pg_pool)
+    store = PgTraceStore(pg_pool)
     await store.append_events(
         [_event(1, TraceKind.TURN_START.value), _event(2, TraceKind.ACTION_END.value)]
     )
@@ -89,10 +89,10 @@ async def test_trace_api_lists_events_and_detail(
 
 
 async def test_modules_disabled_returns_6004(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, pg_pool: Any
 ) -> None:
     modules = await _build(
-        tmp_path,
+        pg_pool,
         obs_trace_enabled=False,
         obs_metrics_enabled=False,
         obs_replay_enabled=False,
@@ -110,10 +110,10 @@ async def test_modules_disabled_returns_6004(
 
 
 async def test_metrics_config_and_alerts(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, pg_pool: Any
 ) -> None:
-    modules = await _build(tmp_path)
-    store = SQLiteTraceStore(modules.cfg.db_path)
+    modules = await _build(pg_pool)
+    store = PgTraceStore(pg_pool)
     await store.append_events(
         [
             _event(1, TraceKind.TURN_START.value),

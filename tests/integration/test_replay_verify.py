@@ -1,4 +1,7 @@
-"""Replay verify 端到端：用采到的 Trace 确定性重跑并自比对（不调真实 LLM/工具）。"""
+"""Replay verify 端到端：用采到的 Trace 确定性重跑并自比对（不调真实 LLM/工具）。
+
+存储（2026-11-30）：Trace/Replay 落 PostgreSQL（pg_pool）。
+"""
 
 from __future__ import annotations
 
@@ -16,20 +19,33 @@ from devprompt_ai.harness.obs.traced_ports import (
     TracedSymbolProvider,
 )
 from devprompt_ai.harness.process import SymbolTableProvider
-from devprompt_ai.memory.replay_store import SQLiteReplayStore
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.replay_store import PgReplayStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.replay_service import ReplayService
 from devprompt_ai.service import ForgeService
-from test_agent_loop import CtagsRunner, ScriptedDecider, _action
-from test_service import FakeGenerator, FakeReader, FakeRunner, FakeStore
+from test_agent_loop import (
+    CtagsRunner,
+    FakeGenerator,
+    FakeReader,
+    FakeRunner,
+    FakeStore,
+    ScriptedDecider,
+    _action,
+)
 
 _EXISTING_FILES = {"src/ui/button.tsx", "src/ui/button.test.tsx"}
 
 
-async def test_replay_verify_matches_recorded_trace(tmp_path: Any) -> None:
-    db = str(tmp_path / "obs.db")
-    store = SQLiteTraceStore(db)
-    await store.init_schema()
+class _NoSkills:
+    """回放执行体自建 service 时没有 pool；技能与回放无关，用空替身绕开 PG 读取。"""
+
+    async def list_all(self) -> list[Any]:
+        return []
+
+
+async def test_replay_verify_matches_recorded_trace(pg_pool, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(ForgeService, "_skill_store", lambda _self: _NoSkills())
+    store = PgTraceStore(pg_pool)
     collector = TraceCollectorImpl(store, buffer_size=100)
     decider = ScriptedDecider(
         actions=[
@@ -50,6 +66,7 @@ async def test_replay_verify_matches_recorded_trace(tmp_path: Any) -> None:
             SymbolTableProvider(CtagsRunner(), ttl_seconds=0.0), collector
         ),
         trace=collector,
+        pool=pg_pool,
     )
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="req-1")
     await collector.flush_all()
@@ -59,7 +76,7 @@ async def test_replay_verify_matches_recorded_trace(tmp_path: Any) -> None:
 
     service = ReplayService(
         store,
-        SQLiteReplayStore(db),
+        PgReplayStore(pg_pool),
         AppConfig(_env_file=None),  # type: ignore[call-arg]
     )
     await service.startup()

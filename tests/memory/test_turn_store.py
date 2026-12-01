@@ -1,14 +1,13 @@
-"""多轮 turn 存储（2026-10-20）：append-only、按 index 排序、唯一索引即乐观锁。"""
+"""多轮 turn 存储（PostgreSQL，2026-11-30）：append-only、按 index 排序、唯一索引即乐观锁。"""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from devprompt_ai.domain.models import TurnRecord
-from devprompt_ai.memory.turn_store import SQLiteTurnStore, TurnConflictError
+from devprompt_ai.memory.pg.turn_store import PgTurnStore, TurnConflictError
 
 
 def _turn(
@@ -36,12 +35,12 @@ def _turn(
     )
 
 
-def _store(tmp_path: Path) -> SQLiteTurnStore:
-    return SQLiteTurnStore(str(tmp_path / "turns.db"))
+def _store(pg_pool: Any) -> PgTurnStore:
+    return PgTurnStore(pg_pool)
 
 
-async def test_append_then_list_is_ordered_by_index(tmp_path: Path) -> None:
-    store = _store(tmp_path)
+async def test_append_then_list_is_ordered_by_index(pg_pool: Any) -> None:
+    store = _store(pg_pool)
     await store.append(_turn("t2", 1))
     await store.append(_turn("t1", 0))
 
@@ -51,8 +50,8 @@ async def test_append_then_list_is_ordered_by_index(tmp_path: Path) -> None:
     assert [t.turn_id for t in turns] == ["t1", "t2"]
 
 
-async def test_payload_round_trip(tmp_path: Path) -> None:
-    store = _store(tmp_path)
+async def test_payload_round_trip(pg_pool: Any) -> None:
+    store = _store(pg_pool)
     await store.append(
         _turn(
             "t1",
@@ -76,17 +75,17 @@ async def test_payload_round_trip(tmp_path: Path) -> None:
     assert loaded.created_at  # DB 默认值已写入
 
 
-async def test_duplicate_session_index_is_rejected(tmp_path: Path) -> None:
+async def test_duplicate_session_index_is_rejected(pg_pool: Any) -> None:
     """唯一索引即乐观锁：重复提交在 DB 层被拒，不依赖前端防抖（MUST-15）。"""
-    store = _store(tmp_path)
+    store = _store(pg_pool)
     await store.append(_turn("t1", 0))
 
     with pytest.raises(TurnConflictError):
         await store.append(_turn("t2", 0))
 
 
-async def test_same_index_allowed_across_sessions(tmp_path: Path) -> None:
-    store = _store(tmp_path)
+async def test_same_index_allowed_across_sessions(pg_pool: Any) -> None:
+    store = _store(pg_pool)
     await store.append(_turn("a1", 0, session_id="a"))
     await store.append(_turn("b1", 0, session_id="b"))
 
@@ -94,8 +93,8 @@ async def test_same_index_allowed_across_sessions(tmp_path: Path) -> None:
     assert len(await store.list_for_session("b")) == 1
 
 
-async def test_list_isolated_per_session(tmp_path: Path) -> None:
-    store = _store(tmp_path)
+async def test_list_isolated_per_session(pg_pool: Any) -> None:
+    store = _store(pg_pool)
     await store.append(_turn("a1", 0, session_id="a"))
     await store.append(_turn("b1", 0, session_id="b"))
 
@@ -104,5 +103,5 @@ async def test_list_isolated_per_session(tmp_path: Path) -> None:
     assert [t.session_id for t in turns] == ["a"]
 
 
-async def test_missing_turn_returns_none(tmp_path: Path) -> None:
-    assert await _store(tmp_path).load("nope") is None
+async def test_missing_turn_returns_none(pg_pool: Any) -> None:
+    assert await _store(pg_pool).load("nope") is None

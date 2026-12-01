@@ -104,24 +104,6 @@ def test_llm_rewrite_takes_precedence_and_falls_back() -> None:
     asyncio.run(_go())
 
 
-def test_memory_search_without_target() -> None:
-    from devprompt_ai.memory.project_note_store import ProjectNote, score_note
-
-    note = ProjectNote(
-        project_root="p",
-        kind="decision",
-        key="x@y",
-        value="选定向：A",
-        evidence="",
-        confidence=0.7,
-        hit_count=0,
-        last_hit_at="",
-        superseded_by="",
-        source="test",
-    )
-    assert score_note(note, target_key="", age_days=0) > 0
-
-
 def test_search_tool_respects_turn_token_budget() -> None:
     """工具回路回喂前按累计 token 自查：超预算只截尾，不抛错中断生成。"""
     import asyncio

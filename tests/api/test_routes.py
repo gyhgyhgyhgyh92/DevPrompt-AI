@@ -294,13 +294,12 @@ async def test_health_checks_non_empty(
     monkeypatch.setenv("LLM_MODEL", "mock-model")
     # 三项必须自洽：CI 无 .env，缺 key 会让 llm_config 变红（本地靠 .env 蒙混过关）
     monkeypatch.setenv("LLM_API_KEY", "mock-key")
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "devprompt.db"))
     resp = await client.get("/api/v1/health")
     assert resp.status_code == 200
     data = resp.json()["data"]
     names = {c["name"] for c in data["checks"]}
     assert data["checks"]
-    assert {"llm_config", "rg", "ctags", "git", "db_writable"} <= names
+    assert {"llm_config", "rg", "ctags", "git", "data_dir"} <= names
     assert data["is_healthy"] is True
 
 
@@ -323,16 +322,16 @@ async def test_optimize_writes_session_log(
     client: httpx.AsyncClient,
     fake_service: FakeForgeService,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Any,
+    pg_pool,
 ) -> None:
     """D-05：旧入口 /optimize 也写 run_events（Session Log 不再有盲区）。"""
     from types import SimpleNamespace
 
     from devprompt_ai.interfaces.api import runtime_routes
-    from devprompt_ai.memory.event_store import SQLiteEventStore
+    from devprompt_ai.memory.pg.event_store import PgEventStore
     from devprompt_ai.runtime.events import EventBus
 
-    bus = EventBus(SQLiteEventStore(str(tmp_path / "events.db")))
+    bus = EventBus(PgEventStore(pg_pool))
 
     async def _fake_bundle() -> Any:
         return SimpleNamespace(bus=bus)

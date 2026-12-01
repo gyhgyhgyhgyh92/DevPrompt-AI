@@ -30,7 +30,7 @@ from devprompt_ai.domain.models import (
     TurnStore,
 )
 from devprompt_ai.domain.progress import ActionInfo, ProgressEvent, ProgressSink
-from devprompt_ai.memory.turn_store import SQLiteTurnStore
+from devprompt_ai.obs.memory_stores import MemoryTurnStore
 from devprompt_ai.service import _RANK_CACHE, FlowSnapshot, ForgeService
 
 
@@ -86,6 +86,13 @@ class FakeStore:
         for sid in targets:
             self.items.pop(sid, None)
         return len(targets)
+
+
+class FakePool:
+    """``PgSkillStore.list_all`` 的最小连接池替身：不落库的用例技能表恒空。"""
+
+    async def fetch(self, *_args: Any, **_kwargs: Any) -> list[Any]:
+        return []
 
 
 class FakeDecider:
@@ -227,6 +234,7 @@ def _service(
     guard: int | None = None,
     decider: FakeDecider | None = None,
     turns: TurnStore | None = None,
+    pool: Any | None = None,
 ) -> tuple[ForgeService, FakeStore]:
     from devprompt_ai.harness.process import SymbolTableProvider
 
@@ -246,6 +254,7 @@ def _service(
         symbols_provider=SymbolTableProvider(FakeRunner(), ttl_seconds=0.0),
         symbols_override=symbols if symbols is not None else _symbols(),
         turns=turns,
+        pool=pool if pool is not None else FakePool(),
     )
     return svc, st
 
@@ -311,7 +320,7 @@ async def test_scan_project_counts_empty_dir(tmp_path: Any) -> None:
 
 async def test_done_appends_one_turn(tmp_path: Any) -> None:
     """DONE 后双写一条 turn（切片 1：读路径仍走 session.payload）。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
 
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
@@ -341,7 +350,7 @@ async def test_ask_call_id_is_recorded() -> None:
 
 async def test_second_turn_reuses_same_session(tmp_path: Any) -> None:
     """多轮：同一 session 内第二轮不新建会话，turn_index 递增。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
 
     sentence1 = "把提交按钮改成 primary-500"
@@ -397,7 +406,7 @@ async def test_inherited_refresh_passes_previous_sentence(
 
 async def test_duplicate_turn_index_rejected(tmp_path: Any) -> None:
     """唯一索引即乐观锁：同一 (session, index) 被占时重复提交返回 6001。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
 
     first = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
@@ -421,7 +430,7 @@ async def test_duplicate_turn_index_rejected(tmp_path: Any) -> None:
 
 async def test_each_turn_produces_exactly_one_variant(tmp_path: Any) -> None:
     """单套输出：首轮与后续轮都只产出一个 ``variant``，不存在套数与推荐视图。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
 
     first = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
@@ -437,7 +446,7 @@ async def test_each_turn_produces_exactly_one_variant(tmp_path: Any) -> None:
 
 async def test_base_turn_id_continues_from_that_turn(tmp_path: Any) -> None:
     """以历史轮为基线新开一轮：历史轮一条不少，基线轮的方案作为起点。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
 
     first = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
@@ -461,7 +470,7 @@ async def test_base_turn_id_continues_from_that_turn(tmp_path: Any) -> None:
 
 async def test_base_turn_id_of_other_session_raises_6003(tmp_path: Any) -> None:
     """基线轮不属于本用户 → 归属校验拒绝（6003）。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"}, turns=turns)
 
     first = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
@@ -479,7 +488,7 @@ async def test_base_turn_id_of_other_session_raises_6003(tmp_path: Any) -> None:
 
 async def test_cannot_start_turn_while_previous_running(tmp_path: Any) -> None:
     """上一轮还在反问（ASKING）时不允许开新一轮。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(turns=turns)
 
     first = await svc.optimize("local", ".", "第一轮", request_id="r1")
@@ -491,7 +500,7 @@ async def test_cannot_start_turn_while_previous_running(tmp_path: Any) -> None:
 
 
 async def test_unknown_session_on_optimize_raises_6003(tmp_path: Any) -> None:
-    svc, _ = _service(turns=SQLiteTurnStore(str(tmp_path / "turns.db")))
+    svc, _ = _service(turns=MemoryTurnStore())
     with pytest.raises(StateError) as caught:
         await svc.optimize("local", ".", "x", request_id="r1", session_id="missing")
     assert caught.value.code == 6003
@@ -499,7 +508,7 @@ async def test_unknown_session_on_optimize_raises_6003(tmp_path: Any) -> None:
 
 async def test_ask_turn_is_recorded_in_asking_state(tmp_path: Any) -> None:
     """反问分支也落一轮（state=ASKING），历史页才能显示「第 N 轮 · 进行中」。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(turns=turns)
 
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
@@ -512,13 +521,13 @@ async def test_ask_turn_is_recorded_in_asking_state(tmp_path: Any) -> None:
 async def test_turn_write_failure_does_not_break_flow(tmp_path: Any) -> None:
     """双写是旁路：存储故障不得让已完成的流程失败。"""
 
-    class ExplodingTurns(SQLiteTurnStore):
+    class ExplodingTurns(MemoryTurnStore):
         async def append(self, turn: Any) -> None:
             raise RuntimeError("disk full")
 
     svc, _ = _service(
         existing={"src/ui/button.tsx", "src/ui/button.test.tsx"},
-        turns=ExplodingTurns(str(tmp_path / "turns.db")),
+        turns=ExplodingTurns(),
     )
 
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
@@ -685,14 +694,14 @@ async def test_list_history_returns_summaries() -> None:
 async def test_update_settings_writes_applies_and_masks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """F-604：模型段落设置文件（0600）、流程段落 app_settings；回显脱敏；运行配置即时生效。"""
+    """F-604：模型段与流程段同处设置文件（0600）；回显脱敏；运行配置即时生效。"""
     import json
     import os
     import stat
 
     settings_file = tmp_path / "settings.json"
     monkeypatch.setenv("DEVPROMPT_SETTINGS_FILE", str(settings_file))
-    monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", str(tmp_path / "settings.db"))
+    monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", "")
     svc, _ = _service()
 
     view = await svc.update_settings(
@@ -711,7 +720,8 @@ async def test_update_settings_writes_applies_and_masks(
         assert stat.S_IMODE(os.stat(settings_file).st_mode) == 0o600
     doc = json.loads(settings_file.read_text(encoding="utf-8"))
     assert doc["model_service"]["api_key"] == "sk-plain-1234567890"
-    assert "sk-plain" not in (tmp_path / "settings.db").read_text(encoding="utf-8", errors="ignore")
+    # 密钥只出现在 model_service 段；process 段不得出现（明文唯一落盘处不变）
+    assert "sk-plain" not in json.dumps(doc.get("process", {}), ensure_ascii=False)
     # 运行配置即时生效（含进程参数）
     assert svc._cfg.llm_base_url == "https://api.x"
     assert svc._cfg.followup_soft_round_guard == 7
@@ -1173,7 +1183,7 @@ async def test_resume_tolerates_legacy_variant_with_level() -> None:
 
 async def test_snapshot_carries_current_turn_id(tmp_path: Any) -> None:
     """多轮归属（2026-11-04）：快照带本轮 turn id，前端据此决定谁进历史列表、谁进对话区。"""
-    turns = SQLiteTurnStore(str(tmp_path / "turns.db"))
+    turns = MemoryTurnStore()
     svc, _ = _service(turns=turns)
 
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")

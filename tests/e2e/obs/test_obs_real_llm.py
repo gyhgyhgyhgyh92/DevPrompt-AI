@@ -20,7 +20,7 @@ from helpers import SAMPLE_PROJECT
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.errors import DevPromptError
 from devprompt_ai.domain.obs.contract.trace import TraceKind
-from devprompt_ai.memory.replay_store import SQLiteReplayStore
+from devprompt_ai.memory.pg.replay_store import PgReplayStore
 from devprompt_ai.obs.replay_service import ReplayService
 from devprompt_ai.service import ForgeService, build_default
 
@@ -55,11 +55,10 @@ pytestmark = [
 ]
 
 
-def _cfg(tmp_path: Path, *, api_key: str | None = None) -> AppConfig:
+def _cfg(*, api_key: str | None = None) -> AppConfig:
     assert REAL is not None
     return AppConfig(  # type: ignore[call-arg]
         _env_file=None,
-        db_path=str(tmp_path / "real.db"),
         llm_provider=str(REAL.get("provider", "")),
         llm_base_url=str(REAL["base_url"]),
         llm_api_key=api_key if api_key is not None else str(REAL["api_key"]),
@@ -80,9 +79,12 @@ async def _wait_replay(service: ReplayService, run_id: str) -> tuple[Any, list[A
     raise AssertionError("真实 Trace 回放超时")
 
 
-async def test_rl01_single_turn_success(tmp_path: Path) -> None:
+async def test_rl01_single_turn_success(
+    pg_pool: Any, pg_dsn: str, monkeypatch: pytest.MonkeyPatch, replay_pool: None
+) -> None:
     """RL-01：真实 LLM 单轮成功，Trace 完整且可确定性回放。"""
-    cfg = _cfg(tmp_path)
+    monkeypatch.setenv("DEVPROMPT_DATABASE_URL", pg_dsn)
+    cfg = _cfg()
     service: ForgeService = await build_default(cfg)
     snapshot = await service.optimize(
         "local", str(SAMPLE_PROJECT), SENTENCE, request_id="real-rl01"
@@ -108,7 +110,7 @@ async def test_rl01_single_turn_success(tmp_path: Path) -> None:
 
     replay = ReplayService(
         service.obs.trace_store,
-        SQLiteReplayStore(cfg.db_path),
+        PgReplayStore(pg_pool),
         cfg,
     )
     await replay.startup()
@@ -117,9 +119,10 @@ async def test_rl01_single_turn_success(tmp_path: Path) -> None:
     assert record.status == "matched", record.error
 
 
-async def test_rl02_two_turn_session(tmp_path: Path) -> None:
+async def test_rl02_two_turn_session(pg_dsn: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """RL-02：同一会话两轮，Trace 轮次与 Session Log 分段正确。"""
-    cfg = _cfg(tmp_path)
+    monkeypatch.setenv("DEVPROMPT_DATABASE_URL", pg_dsn)
+    cfg = _cfg()
     service: ForgeService = await build_default(cfg)
     first = await service.optimize("local", str(SAMPLE_PROJECT), SENTENCE, request_id="real-rl02-1")
     second = await service.optimize(
@@ -136,9 +139,12 @@ async def test_rl02_two_turn_session(tmp_path: Path) -> None:
     assert second.session_id == first.session_id
 
 
-async def test_rl03_auth_failure_is_observable(tmp_path: Path) -> None:
+async def test_rl03_auth_failure_is_observable(
+    pg_pool: Any, pg_dsn: str, monkeypatch: pytest.MonkeyPatch, replay_pool: None
+) -> None:
     """RL-03：无效密钥 → 业务失败、Trace failed、Metrics 告警、Replay failed。"""
-    cfg = _cfg(tmp_path, api_key="sk-invalid-e2e")
+    monkeypatch.setenv("DEVPROMPT_DATABASE_URL", pg_dsn)
+    cfg = _cfg(api_key="sk-invalid-e2e")
     service: ForgeService = await build_default(cfg)
     with pytest.raises(DevPromptError):
         await service.optimize("local", str(SAMPLE_PROJECT), SENTENCE, request_id="real-rl03")
@@ -162,7 +168,7 @@ async def test_rl03_auth_failure_is_observable(tmp_path: Path) -> None:
     alerts = await service.obs.metrics.alerts()
     assert alerts, "失败链路应至少产生一条告警"
 
-    replay = ReplayService(session, SQLiteReplayStore(cfg.db_path), cfg)
+    replay = ReplayService(session, PgReplayStore(pg_pool), cfg)
     await replay.startup()
     created = await replay.create(mode="verify", left_trace_id=traces[0].trace_id)
     record, _nodes = await _wait_replay(replay, created.run_id)

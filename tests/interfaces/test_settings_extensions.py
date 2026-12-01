@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -11,11 +12,10 @@ from test_service import _service
 
 
 @pytest.fixture
-def svc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):  # type: ignore[no-untyped-def]
+async def svc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pg_pool: Any):  # type: ignore[no-untyped-def]
     monkeypatch.setenv("DEVPROMPT_SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", str(tmp_path / "settings.db"))
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "main.db"))
-    service, _ = _service()
+    service, _ = _service(pool=pg_pool)
     return service
 
 

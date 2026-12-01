@@ -115,9 +115,11 @@ def test_physarum_reinforce_decay_prune() -> None:
 
 # ---- 阶段 8 接线：词汇重排只调序不减候选；physarum 边权持久化 ----
 
+from typing import Any  # noqa: E402
+
 from devprompt_ai.domain.models import Candidate  # noqa: E402
 from devprompt_ai.domain.retrieval.candidates import reorder_by_lexicon  # noqa: E402
-from devprompt_ai.memory.repo_index import SQLiteRepoIndex  # noqa: E402
+from devprompt_ai.memory.pg.repo_index import PgRepoIndex  # noqa: E402
 
 
 def _candidate(name: str, path: str, score: float = 1.0) -> Candidate:
@@ -146,8 +148,8 @@ def test_reorder_by_lexicon_keeps_single_and_empty() -> None:
     assert reorder_by_lexicon(solo, "查询") == solo
 
 
-async def test_reinforce_edges_grow_bounded_and_surface_in_weights(tmp_path) -> None:
-    index = SQLiteRepoIndex(str(tmp_path / "graph.db"))
+async def test_reinforce_edges_grow_bounded_and_surface_in_weights(pg_pool: Any) -> None:
+    index = PgRepoIndex(pg_pool)
     # 边方向：src/a.py 导入 src/b.py → 强化 (src=a, dst=b) 这条边
     await index.replace_file("p", "src/a.py", [], [("src/b.py", "import", "")])
 
@@ -158,23 +160,3 @@ async def test_reinforce_edges_grow_bounded_and_surface_in_weights(tmp_path) -> 
     for _ in range(60):
         await index.reinforce_edges("p", [("src/a.py", "src/b.py")])
     assert (await index.edge_weights("p", "src/b.py"))["src/a.py"] <= 5.0, "权重有上限"
-
-
-async def test_repo_edges_migration_adds_weight_column(tmp_path) -> None:
-    """旧库升级：无 weight 列的 repo_edges 由写入路径自动补列。"""
-    import sqlite3
-
-    db = str(tmp_path / "old.db")
-    with sqlite3.connect(db) as conn:
-        conn.execute(
-            "CREATE TABLE repo_edges ("
-            " project_root TEXT NOT NULL, src_path TEXT NOT NULL, dst_path TEXT NOT NULL,"
-            " kind TEXT NOT NULL, symbol TEXT NOT NULL DEFAULT '',"
-            " PRIMARY KEY (project_root, src_path, dst_path, kind, symbol))"
-        )
-
-    index = SQLiteRepoIndex(db)
-    await index.replace_file("p", "src/a.py", [], [("src/b.py", "import", "")])
-    await index.reinforce_edges("p", [("src/a.py", "src/b.py")])
-
-    assert (await index.edge_weights("p", "src/b.py"))["src/a.py"] > 1.0

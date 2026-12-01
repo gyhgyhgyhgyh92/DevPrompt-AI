@@ -6,13 +6,12 @@ import asyncio
 from typing import Any
 
 import pytest
-from helpers import SAMPLE_PROJECT, build_stack, make_event, seed_trace
+from helpers import SAMPLE_PROJECT, build_stack, make_event, patch_obs, seed_trace
 
-from conftest import patch_obs
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.obs.contract.trace import TraceEvent
-from devprompt_ai.memory.replay_store import SQLiteReplayStore
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.replay_store import PgReplayStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.registry import build_obs_modules
 from devprompt_ai.obs.replay_service import ReplayService
 
@@ -26,9 +25,11 @@ async def _wait(service: ReplayService, run_id: str) -> tuple[Any, list[Any]]:
     raise AssertionError("回放任务超时未结束")
 
 
-async def test_rp01_fake_verify_matches(cfg: AppConfig, modules: Any) -> None:
+async def test_rp01_fake_verify_matches(
+    cfg: AppConfig, modules: Any, pg_pool: Any, replay_pool: None
+) -> None:
     """RP-01：fake 全链路 Trace 的 verify 全部 MATCH。"""
-    stack = build_stack(cfg, modules.collector, record_symbols=True)
+    stack = build_stack(cfg, modules.collector, modules.trace_store, pg_pool, record_symbols=True)
     snapshot = await stack.service.optimize(
         "local",
         str(SAMPLE_PROJECT),
@@ -38,7 +39,7 @@ async def test_rp01_fake_verify_matches(cfg: AppConfig, modules: Any) -> None:
     await stack.collector.flush_all()
     trace = (await stack.store.list_traces(snapshot.session_id))[0]
 
-    service = ReplayService(stack.store, SQLiteReplayStore(cfg.db_path), cfg)
+    service = ReplayService(stack.store, PgReplayStore(pg_pool), cfg)
     await service.startup()
     created = await service.create(mode="verify", left_trace_id=trace.trace_id)
     record, nodes = await _wait(service, created.run_id)
@@ -53,7 +54,7 @@ async def test_rp02_real_llm_verify_is_covered_in_real_suite() -> None:
 
 
 async def test_rp03_compare_same_and_different_input(
-    modules: Any, trace_store: SQLiteTraceStore
+    modules: Any, trace_store: PgTraceStore
 ) -> None:
     """RP-03：同 input_hash 可对比；不同 hash 拒绝；缺失 trace 拒绝。"""
     same_a = seed_trace(
@@ -92,9 +93,11 @@ async def test_rp03_compare_same_and_different_input(
         await modules.replay.compare_now("missing", "s3:0:a")
 
 
-async def test_rp04_missing_record_fails_cleanly(cfg: AppConfig, modules: Any) -> None:
+async def test_rp04_missing_record_fails_cleanly(
+    cfg: AppConfig, modules: Any, pg_pool: Any, replay_pool: None
+) -> None:
     """RP-04：删除 LLM 结果后回放 failed，错误可查且不抛到 API。"""
-    stack = build_stack(cfg, modules.collector, record_symbols=True)
+    stack = build_stack(cfg, modules.collector, modules.trace_store, pg_pool, record_symbols=True)
     snapshot = await stack.service.optimize(
         "local",
         str(SAMPLE_PROJECT),
@@ -123,10 +126,10 @@ async def test_rp04_missing_record_fails_cleanly(cfg: AppConfig, modules: Any) -
         )
         for index, event in enumerate(kept, start=1)
     ]
-    store = SQLiteTraceStore(str(cfg.db_path))
+    store = PgTraceStore(pg_pool)
     await store.append_events(rebuilt)
 
-    service = ReplayService(store, SQLiteReplayStore(cfg.db_path), cfg)
+    service = ReplayService(store, PgReplayStore(pg_pool), cfg)
     await service.startup()
     created = await service.create(mode="verify", left_trace_id=trace.trace_id)
     record, _nodes = await _wait(service, created.run_id)
@@ -135,15 +138,14 @@ async def test_rp04_missing_record_fails_cleanly(cfg: AppConfig, modules: Any) -
 
 
 async def test_rp05_disabled_and_unknown(
-    tmp_path: Any, api_client: Any, monkeypatch: pytest.MonkeyPatch
+    pg_pool: Any, api_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """RP-05：关闭返回 6004；未知 run 返回 6003。"""
     cfg = AppConfig(  # type: ignore[call-arg]
         _env_file=None,
-        db_path=str(tmp_path / "off.db"),
         obs_replay_enabled=False,
     )
-    modules = build_obs_modules(cfg)
+    modules = build_obs_modules(cfg, pg_pool)
     await modules.startup()
     patch_obs(monkeypatch, modules)
     resp = await api_client.get("/api/v1/obs/replay/runs/unknown")
@@ -151,7 +153,7 @@ async def test_rp05_disabled_and_unknown(
     assert resp.json()["code"] == 6004
 
 
-async def test_rp06_compare_reports_diff(modules: Any, trace_store: SQLiteTraceStore) -> None:
+async def test_rp06_compare_reports_diff(modules: Any, trace_store: PgTraceStore) -> None:
     """RP-06：输出被篡改时 compare 产生 diverged 与精确 diff 路径。"""
     left = seed_trace(
         trace_store,
@@ -193,7 +195,7 @@ async def test_rp06_compare_reports_diff(modules: Any, trace_store: SQLiteTraceS
 
 
 async def test_rp07_partial_trace_fails_without_crash(
-    cfg: AppConfig, modules: Any, trace_store: SQLiteTraceStore
+    cfg: AppConfig, modules: Any, trace_store: PgTraceStore, pg_pool: Any
 ) -> None:
     """RP-07：只有 turn.start 的 partial Trace 回放 failed，不泄漏堆栈。"""
     partial = TraceEvent(
@@ -221,7 +223,7 @@ async def test_rp07_partial_trace_fails_without_crash(
         attributes={"run_id": "req"},
     )
     await trace_store.append_events([partial])
-    service = ReplayService(trace_store, SQLiteReplayStore(cfg.db_path), cfg)
+    service = ReplayService(trace_store, PgReplayStore(pg_pool), cfg)
     await service.startup()
     created = await service.create(mode="verify", left_trace_id=partial.trace_id)
     record, _nodes = await _wait(service, created.run_id)

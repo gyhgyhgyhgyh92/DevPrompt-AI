@@ -43,12 +43,11 @@ def test_local_settings_merged_below_env(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 
 def test_local_process_settings_from_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """流程参数经 app_settings 表进入加载链（JSON 值类型还原）。"""
+    """流程参数并入 settings.json 后进入加载链（JSON 值类型还原）。"""
     from devprompt_ai.memory.settings_store import write_process_settings
 
-    db = tmp_path / "settings.db"
-    monkeypatch.setenv("DEVPROMPT_SETTINGS_FILE", "")
-    monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", str(db))
+    monkeypatch.setenv("DEVPROMPT_SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", "")
     write_process_settings({"telemetry": False, "followup_cost_budget": 12.5})
 
     cfg = AppConfig(_env_file=None)  # type: ignore[call-arg]

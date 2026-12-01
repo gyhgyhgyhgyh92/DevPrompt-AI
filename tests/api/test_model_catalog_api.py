@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -40,10 +40,15 @@ class _StubFetcher:
         return self.result
 
 
-def _build_sync() -> ForgeService:
-    import asyncio
-
-    return asyncio.run(build_default(AppConfig(_env_file=None)))  # type: ignore[call-arg]
+async def _seed_catalog(
+    svc: ForgeService,
+    items: list[ModelCatalogItem],
+    provider: str = "deepseek",
+    base_url: str = _BASE_URL,
+) -> None:
+    """写 PG 快照并灌进进程内缓存（effective_window 走同步缓存）。"""
+    await svc._catalog_store().write(provider, base_url, items)
+    await svc.read_model_catalog(provider, base_url, request_id="seed")
 
 
 def _entry(base_url: str = _BASE_URL, model_id: str = "m-1") -> dict[str, object]:
@@ -65,10 +70,14 @@ def _provider_id() -> str:
 
 
 @pytest.fixture
-def svc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[ForgeService]:
+async def svc(
+    pg_dsn: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[ForgeService]:
     monkeypatch.setenv("DEVPROMPT_SETTINGS_FILE", str(tmp_path / "settings.json"))
-    monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", str(tmp_path / "db.sqlite"))
-    service = _build_sync()
+    monkeypatch.setenv("DEVPROMPT_SETTINGS_DB", "")
+    # 直连测试实例：build_default 不再自己起 pg0，也不会碰用户数据目录
+    monkeypatch.setenv("DEVPROMPT_DATABASE_URL", pg_dsn)
+    service = await build_default(AppConfig(_env_file=None, data_dir=str(tmp_path / "data")))  # type: ignore[call-arg]
     service._catalog_fetcher = _StubFetcher()
     yield service
 
@@ -93,8 +102,6 @@ class TestContractShape:
 
 class TestRefresh:
     async def test_success_persists_snapshot(self, svc: ForgeService) -> None:
-        from devprompt_ai.memory.model_catalog_store import read_model_catalog
-
         svc._catalog_fetcher = _StubFetcher(
             [RemoteModelInfo(model_id="new-model", max_context_length=99)]
         )
@@ -102,18 +109,15 @@ class TestRefresh:
         assert result["warning"] is None
         assert [m["model_id"] for m in result["models"]] == ["new-model"]
 
-        stored, fetched_at = read_model_catalog("deepseek", _BASE_URL)
+        stored, fetched_at = await svc._catalog_store().read("deepseek", _BASE_URL)
         assert [i.model_id for i in stored] == ["new-model"]
         assert fetched_at
         assert _SECRET not in str(stored), "落库内容绝不能含 api_key（MUST-19）"
 
     async def test_failed_refresh_keeps_previous_snapshot(self, svc: ForgeService) -> None:
         """用户裁定：拉不到就保留上次结果 + warning，绝不清空。"""
-        from devprompt_ai.memory.model_catalog_store import write_model_catalog
-
-        write_model_catalog(
-            "deepseek",
-            _BASE_URL,
+        await _seed_catalog(
+            svc,
             [ModelCatalogItem(model_id="old-model", label="旧", max_context_length=1)],
         )
         svc._catalog_fetcher = _StubFetcher([], CatalogFetchError("限流：请稍后重试"))
@@ -144,13 +148,10 @@ class TestRefresh:
 class TestReadCatalog:
     async def test_read_is_offline_and_marks_stale(self, svc: ForgeService) -> None:
         """读目录不联网；已配但不在列表的模型会被置顶标注。"""
-        from devprompt_ai.memory.model_catalog_store import write_model_catalog
         from devprompt_ai.memory.settings_store import write_model_registry
 
         write_model_registry([_entry(model_id="retired-model")], None)
-        write_model_catalog(
-            "deepseek", _BASE_URL, [ModelCatalogItem(model_id="live", label="在线")]
-        )
+        await _seed_catalog(svc, [ModelCatalogItem(model_id="live", label="在线")])
         result = await svc.read_model_catalog("deepseek", _BASE_URL, request_id="r")
         assert result["models"][0]["model_id"] == "retired-model"
         assert result["models"][0]["is_stale"] is True
@@ -163,11 +164,11 @@ class TestReadCatalog:
 
 
 class TestCatalogTarget:
-    def test_unknown_provider_rejected(self, svc: ForgeService) -> None:
+    async def test_unknown_provider_rejected(self, svc: ForgeService) -> None:
         with pytest.raises(StateError, match="供应商不存在"):
             svc.provider_catalog_target("p-nope")
 
-    def test_provider_without_entry_still_resolvable(self, svc: ForgeService) -> None:
+    async def test_provider_without_entry_still_resolvable(self, svc: ForgeService) -> None:
         """刚配好、还没勾选任何模型的供应商也必须能刷新（多选流程第一步）。"""
         from devprompt_ai.memory.settings_store import read_model_registry, write_model_registry
 
@@ -175,14 +176,14 @@ class TestCatalogTarget:
         fresh = read_model_registry()["providers"][0]["id"]
         assert svc.provider_catalog_target(fresh, with_key=True) == ("deepseek", _BASE_URL, "")
 
-    def test_blank_base_url_rejected(self, svc: ForgeService) -> None:
+    async def test_blank_base_url_rejected(self, svc: ForgeService) -> None:
         from devprompt_ai.memory.settings_store import write_model_registry
 
         write_model_registry([_entry(base_url="")], None)
         with pytest.raises(ConfigurationError, match="接口地址"):
             svc.provider_catalog_target(_provider_id())
 
-    def test_key_returned_only_when_asked(self, svc: ForgeService) -> None:
+    async def test_key_returned_only_when_asked(self, svc: ForgeService) -> None:
         from devprompt_ai.memory.settings_store import write_model_registry
 
         write_model_registry([_entry()], None)
@@ -196,26 +197,22 @@ class TestCatalogTarget:
 
 
 class TestEffectiveWindow:
-    def test_dynamic_window_is_used(self, svc: ForgeService) -> None:
-        from devprompt_ai.memory.model_catalog_store import write_model_catalog
+    async def test_dynamic_window_is_used(self, svc: ForgeService) -> None:
         from devprompt_ai.memory.settings_store import write_model_registry
 
         write_model_registry([_entry()], None)  # 端点从注册表条目取
-        write_model_catalog(
-            "deepseek",
-            _BASE_URL,
+        await _seed_catalog(
+            svc,
             [ModelCatalogItem(model_id="m-1", label="m", max_context_length=2_000_000)],
         )
         assert svc.effective_window("deepseek", "m-1", None) == 2_000_000
 
-    def test_selected_tier_wins(self, svc: ForgeService) -> None:
-        from devprompt_ai.memory.model_catalog_store import write_model_catalog
+    async def test_selected_tier_wins(self, svc: ForgeService) -> None:
         from devprompt_ai.memory.settings_store import write_model_registry
 
         write_model_registry([_entry()], None)
-        write_model_catalog(
-            "deepseek",
-            _BASE_URL,
+        await _seed_catalog(
+            svc,
             [
                 ModelCatalogItem(
                     model_id="m-1",
@@ -227,5 +224,5 @@ class TestEffectiveWindow:
         )
         assert svc.effective_window("deepseek", "m-1", 500_000) == 500_000
 
-    def test_unknown_stays_none(self, svc: ForgeService) -> None:
+    async def test_unknown_stays_none(self, svc: ForgeService) -> None:
         assert svc.effective_window("yi", "从未登记的模型", None) is None

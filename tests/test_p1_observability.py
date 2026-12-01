@@ -54,32 +54,26 @@ def test_refusal_rule_flags_failed_llm_responses() -> None:
     assert refusal[0].observed == pytest.approx(0.3)
 
 
-def test_model_id_injected_into_llm_nodes(tmp_path: Any) -> None:
+async def test_model_id_injected_into_llm_nodes(pg_pool) -> None:  # type: ignore[no-untyped-def]
     """LLM 节点的 attributes 必须带 model_id，否则 Metrics 的 model 维度恒空。"""
-    import asyncio
+    from devprompt_ai.memory.pg.trace_store import PgTraceStore
 
-    from devprompt_ai.memory.trace_store import SQLiteTraceStore
-
-    cfg = AppConfig(_env_file=None, db_path=str(tmp_path / "trace.db"))  # type: ignore[call-arg]
+    cfg = AppConfig(_env_file=None)  # type: ignore[call-arg]
     cfg.llm_model = "deepseek-flash"
-    store = SQLiteTraceStore(cfg.db_path)
+    store = PgTraceStore(pg_pool)
     collector = TraceCollectorImpl(store, cfg=cfg)
 
-    async def _run() -> None:
-        await store.init_schema()
-        await collector.start_turn(
-            session_id="s1", turn_id="t1", turn_index=0, sentence="x", project_root="."
-        )
-        await collector.record("llm.request", "generate_single", attributes={"purpose": "generate"})
-        cfg.llm_model = "kimi-k3"  # 热切换后新节点跟随
-        await collector.record("llm.response", "generate_single", attributes={})
-        await collector.flush()
-        events = await store.list_trace_events("s1:0:turn")
-        models = [event.attributes.get("model_id") for event in events]
-        assert "deepseek-flash" in models
-        assert "kimi-k3" in models
-
-    asyncio.run(_run())
+    await collector.start_turn(
+        session_id="s1", turn_id="t1", turn_index=0, sentence="x", project_root="."
+    )
+    await collector.record("llm.request", "generate_single", attributes={"purpose": "generate"})
+    cfg.llm_model = "kimi-k3"  # 热切换后新节点跟随
+    await collector.record("llm.response", "generate_single", attributes={})
+    await collector.flush()
+    events = await store.list_trace_events("s1:0:turn")
+    models = [event.attributes.get("model_id") for event in events]
+    assert "deepseek-flash" in models
+    assert "kimi-k3" in models
 
 
 def test_event_log_roundtrip(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:

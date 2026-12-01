@@ -31,8 +31,11 @@ from devprompt_ai.harness.obs.traced_ports import (
     TracedSymbolProvider,
 )
 from devprompt_ai.harness.process import SymbolTableProvider
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.interfaces.api import obs_common, runtime_routes
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.memory_stores import MemoryTurnStore
+from devprompt_ai.obs.registry import ObsModules
+from devprompt_ai.runtime.events import EventBus
 from devprompt_ai.service import ForgeService
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -212,17 +215,19 @@ def symbols() -> list[Symbol]:
 
 @dataclass
 class FakeStack:
-    """一套可直接跑 ForgeService 的 fake 栈（Trace 走真实采集器与 SQLite）。"""
+    """一套可直接跑 ForgeService 的 fake 栈（Trace 走真实采集器与 PG）。"""
 
     service: ForgeService
     collector: TraceCollectorImpl
-    store: SQLiteTraceStore
+    store: PgTraceStore
     sessions: FakeStore = field(default_factory=FakeStore)
 
 
 def build_stack(
     cfg: AppConfig,
     collector: TraceCollectorImpl,
+    store: PgTraceStore,
+    pool: Any,
     *,
     decider: Any | None = None,
     generator: Any | None = None,
@@ -246,11 +251,12 @@ def build_stack(
         symbols_override=None if record_symbols else symbols(),
         turns=MemoryTurnStore(),
         trace=collector,
+        pool=pool,
     )
     return FakeStack(
         service=service,
         collector=collector,
-        store=SQLiteTraceStore(cfg.db_path),
+        store=store,
         sessions=sessions,
     )
 
@@ -390,3 +396,36 @@ async def create_container(sessions: Any, *, user_id: str = "local") -> FlowSess
     )
     await sessions.create(session)
     return session
+
+
+class _FakeService:
+    def __init__(self, modules: ObsModules) -> None:
+        self.obs = modules
+        self.config = modules.cfg
+
+
+class _FakeBundle:
+    def __init__(self, bus: EventBus) -> None:
+        self.bus = bus
+
+
+def patch_obs(monkeypatch: Any, modules: ObsModules) -> None:
+    """让 obs 路由复用测试模块集合（不触发真实 build_default）。"""
+
+    async def _fake_service() -> _FakeService:
+        return _FakeService(modules)
+
+    monkeypatch.setattr(obs_common, "get_service", _fake_service)
+
+
+def patch_runtime(monkeypatch: Any, modules: ObsModules, bus: EventBus) -> None:
+    """让 `/events` 路由直接读测试 EventBus。"""
+
+    async def _fake_service() -> _FakeService:
+        return _FakeService(modules)
+
+    async def _fake_runtime(*_args: Any, **_kwargs: Any) -> _FakeBundle:
+        return _FakeBundle(bus)
+
+    monkeypatch.setattr(runtime_routes, "get_service", _fake_service)
+    monkeypatch.setattr(runtime_routes, "get_runtime", _fake_runtime)

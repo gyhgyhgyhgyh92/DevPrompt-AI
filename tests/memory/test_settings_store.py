@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import stat
 from pathlib import Path
 from typing import Any
@@ -98,31 +97,23 @@ def test_disabled_sources_reject_writes(
 
 
 def test_process_values_json_roundtrip(local_paths: tuple[Path, Path]) -> None:
-    """流程参数值 JSON 编码存储：浮点/布尔往返类型不失真。"""
+    """流程参数并入 settings.json 的 process 段：浮点/布尔往返类型不失真。"""
     write_process_settings({"followup_cost_budget": 2500.5, "telemetry": False})
     values: dict[str, Any] = read_process_settings()
     assert values["followup_cost_budget"] == 2500.5
     assert values["telemetry"] is False
-    _, db = local_paths
-    conn = sqlite3.connect(str(db))
-    try:
-        raw = conn.execute(
-            "SELECT value FROM app_settings WHERE key = 'followup_cost_budget'"
-        ).fetchone()[0]
-    finally:
-        conn.close()
-    assert json.loads(raw) == 2500.5  # 值为 JSON 编码文本
+    settings_path, _db = local_paths
+    doc = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert doc["process"]["followup_cost_budget"] == 2500.5
 
 
 def test_settings_module_paths_default_to_home(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """默认路径落在 ~/.devprompt-ai/（与 db_path 同居）；显式路径覆盖生效。"""
+    """默认路径落在 ~/.devprompt-ai/；显式路径覆盖生效。"""
     monkeypatch.delenv("DEVPROMPT_SETTINGS_FILE", raising=False)
-    monkeypatch.delenv("DEVPROMPT_SETTINGS_DB", raising=False)
     assert settings_store._settings_file_path() is not None
     assert str(settings_store._settings_file_path()).endswith("settings.json")
-    assert str(settings_store._db_path()).endswith("devprompt.db")
 
 
 def test_read_model_registry_missing_and_corrupt(

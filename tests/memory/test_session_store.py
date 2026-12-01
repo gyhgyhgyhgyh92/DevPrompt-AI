@@ -1,41 +1,29 @@
-"""SQLiteSessionStore 集成测试：本地临时库，无外部依赖。"""
+"""PgSessionStore 集成测试（PostgreSQL 测试实例，2026-11-30）。"""
 
 import os
-import sqlite3
 
 import pytest
 
 from devprompt_ai.domain.models import FlowSession
-from devprompt_ai.memory.session_store import SQLiteSessionStore
+from devprompt_ai.memory.pg.session_store import PgSessionStore
 from devprompt_ai.state import FlowState, transition
 
 
 @pytest.fixture()
-def store(tmp_path):  # type: ignore[no-untyped-def]
-    return SQLiteSessionStore(str(tmp_path / "test.db"))
+def store(pg_pool):  # type: ignore[no-untyped-def]
+    return PgSessionStore(pg_pool)
 
 
-def _set_updated_at(store: SQLiteSessionStore, session_id: str, ts: str) -> None:
+async def _set_updated_at(pg_pool, session_id: str, ts: str) -> None:  # type: ignore[no-untyped-def]
     """确定性覆盖 updated_at（create 恒取当前时间，无法注入历史时刻）。"""
-    conn = sqlite3.connect(store._db_path)
-    try:
-        conn.execute(
-            "UPDATE forge_sessions SET updated_at = ? WHERE session_id = ?", (ts, session_id)
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    await pg_pool.execute(
+        "UPDATE forge_sessions SET updated_at = $1 WHERE session_id = $2", ts, session_id
+    )
 
 
-async def test_init_schema_idempotent_and_wal(store) -> None:  # type: ignore[no-untyped-def]
+async def test_init_schema_idempotent(store) -> None:  # type: ignore[no-untyped-def]
     await store.init_schema()
     await store.init_schema()  # 幂等复跑
-    import sqlite3
-
-    conn = sqlite3.connect(store._db_path)  # noqa: SLF001 —— 测试断言内部路径
-    row = conn.execute("PRAGMA journal_mode").fetchone()
-    assert row is not None and row[0] == "wal"
-    conn.close()
 
 
 async def test_create_load_save_cas_cycle(store) -> None:  # type: ignore[no-untyped-def]
@@ -115,13 +103,13 @@ async def test_list_recent_prefers_custom_title(store) -> None:  # type: ignore[
     assert items[0].title == "自定义标题"
 
 
-async def test_list_recent_pins_first(store) -> None:  # type: ignore[no-untyped-def]
+async def test_list_recent_pins_first(store, pg_pool) -> None:  # type: ignore[no-untyped-def]
     """pinned 优先于 updated_at 倒序：置顶的旧会话须排在未置顶的新会话之前。"""
     await store.init_schema()
     await _create(store, "old", sentence="旧会话")
     await _create(store, "new", sentence="新会话")
-    _set_updated_at(store, "old", "2020-01-01T00:00:00.000Z")
-    _set_updated_at(store, "new", "2030-01-01T00:00:00.000Z")
+    await _set_updated_at(pg_pool, "old", "2020-01-01T00:00:00.000Z")
+    await _set_updated_at(pg_pool, "new", "2030-01-01T00:00:00.000Z")
     # 未置顶：updated_at 倒序 → new 在前
     assert [s.session_id for s in await store.list_recent("local")] == ["new", "old"]
     # 置顶 old：即使时间更旧也排前

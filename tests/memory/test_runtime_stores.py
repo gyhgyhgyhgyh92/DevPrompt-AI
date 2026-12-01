@@ -1,26 +1,22 @@
-"""运行时层存储测试：事件 seq、运行状态、第一应答获胜、工件与仓库图。"""
+"""运行时层存储测试（PostgreSQL）：事件 seq、运行状态、第一应答获胜、工件与仓库图。"""
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import Any
 
 import pytest
 
-from devprompt_ai.memory.artifact_store import SQLiteArtifactStore
-from devprompt_ai.memory.event_store import SQLiteEventStore
-from devprompt_ai.memory.intervention_store import SQLiteInterventionStore
-from devprompt_ai.memory.repo_index import SQLiteRepoIndex
-from devprompt_ai.memory.routing_stats import SQLiteRoutingStats
-from devprompt_ai.memory.run_store import SQLiteRunStore
-from devprompt_ai.memory.token_ledger import SQLiteTokenLedger
+from devprompt_ai.memory.pg.artifact_store import PgArtifactStore
+from devprompt_ai.memory.pg.event_store import PgEventStore
+from devprompt_ai.memory.pg.intervention_store import PgInterventionStore
+from devprompt_ai.memory.pg.repo_index import PgRepoIndex
+from devprompt_ai.memory.pg.routing_stats import PgRoutingStats
+from devprompt_ai.memory.pg.run_store import PgRunStore
+from devprompt_ai.memory.pg.token_ledger import PgTokenLedger
 
 
-def _db(tmp_path: Path) -> str:
-    return str(tmp_path / "test.db")
-
-
-async def test_event_seq_is_monotonic_per_session(tmp_path: Path) -> None:
-    store = SQLiteEventStore(_db(tmp_path))
+async def test_event_seq_is_monotonic_per_session(pg_pool: Any) -> None:
+    store = PgEventStore(pg_pool)
 
     first = await store.append("s1", "thought", {"text": "a"})
     second = await store.append("s1", "action", {"title": "b"})
@@ -31,8 +27,8 @@ async def test_event_seq_is_monotonic_per_session(tmp_path: Path) -> None:
     assert await store.last_seq("s1") == 2
 
 
-async def test_event_since_and_before(tmp_path: Path) -> None:
-    store = SQLiteEventStore(_db(tmp_path))
+async def test_event_since_and_before(pg_pool: Any) -> None:
+    store = PgEventStore(pg_pool)
     for i in range(5):
         await store.append("s1", "thought", {"i": i})
 
@@ -44,8 +40,8 @@ async def test_event_since_and_before(tmp_path: Path) -> None:
     assert await store.since("s1", 99) == []
 
 
-async def test_event_payload_roundtrip(tmp_path: Path) -> None:
-    store = SQLiteEventStore(_db(tmp_path))
+async def test_event_payload_roundtrip(pg_pool: Any) -> None:
+    store = PgEventStore(pg_pool)
     await store.append("s1", "snapshot", {"nested": {"k": [1, 2]}}, run_id="r1")
 
     events = await store.since("s1", 0)
@@ -55,8 +51,8 @@ async def test_event_payload_roundtrip(tmp_path: Path) -> None:
     assert events[0].to_wire()["seq"] == 1
 
 
-async def test_run_lifecycle(tmp_path: Path) -> None:
-    store = SQLiteRunStore(_db(tmp_path))
+async def test_run_lifecycle(pg_pool: Any) -> None:
+    store = PgRunStore(pg_pool)
     await store.create(run_id="r1", session_id="s1", turn_index=0, request_id="req")
 
     running = await store.get("r1")
@@ -76,14 +72,10 @@ async def test_run_lifecycle(tmp_path: Path) -> None:
         await store.finish("r1", "running")
 
 
-async def test_run_orphans_are_aborted(tmp_path: Path) -> None:
-    import sqlite3
-
-    path = _db(tmp_path)
-    store = SQLiteRunStore(path)
+async def test_run_orphans_are_aborted(pg_pool: Any) -> None:
+    store = PgRunStore(pg_pool)
     await store.create(run_id="r1", session_id="s1", turn_index=0)
-    with sqlite3.connect(path) as conn:
-        conn.execute("UPDATE runs SET started_at = '2000-01-01T00:00:00.000Z'")
+    await pg_pool.execute("UPDATE runs SET started_at = '2000-01-01T00:00:00.000Z'")
 
     assert await store.mark_orphans_aborted(older_than_minutes=30) == 1
     record = await store.get("r1")
@@ -92,8 +84,8 @@ async def test_run_orphans_are_aborted(tmp_path: Path) -> None:
     assert record.stop_reason == "process-restart"
 
 
-async def test_intervention_first_answer_wins(tmp_path: Path) -> None:
-    store = SQLiteInterventionStore(_db(tmp_path))
+async def test_intervention_first_answer_wins(pg_pool: Any) -> None:
+    store = PgInterventionStore(pg_pool)
     item = await store.register("s1", kind="approval", payload={"tool": "write_file"})
 
     assert await store.resolve(item.request_id, "approve") is True
@@ -104,16 +96,16 @@ async def test_intervention_first_answer_wins(tmp_path: Path) -> None:
     assert resolved.status == "resolved"
 
 
-async def test_intervention_rejects_unknown_decision(tmp_path: Path) -> None:
-    store = SQLiteInterventionStore(_db(tmp_path))
+async def test_intervention_rejects_unknown_decision(pg_pool: Any) -> None:
+    store = PgInterventionStore(pg_pool)
     item = await store.register("s1")
 
     with pytest.raises(ValueError):
         await store.resolve(item.request_id, "yes")
 
 
-async def test_intervention_pending_and_cancel(tmp_path: Path) -> None:
-    store = SQLiteInterventionStore(_db(tmp_path))
+async def test_intervention_pending_and_cancel(pg_pool: Any) -> None:
+    store = PgInterventionStore(pg_pool)
     first = await store.register("s1")
     await store.register("s1")
 
@@ -123,8 +115,8 @@ async def test_intervention_pending_and_cancel(tmp_path: Path) -> None:
     assert await store.resolve(first.request_id, "answer") is False, "已取消不能再裁决"
 
 
-async def test_artifact_roundtrip(tmp_path: Path) -> None:
-    store = SQLiteArtifactStore(_db(tmp_path))
+async def test_artifact_roundtrip(pg_pool: Any) -> None:
+    store = PgArtifactStore(pg_pool)
     artifact_id = await store.put(
         "正文内容", kind="discarded_history", session_id="s1", meta={"reason": "compact"}
     )
@@ -134,8 +126,8 @@ async def test_artifact_roundtrip(tmp_path: Path) -> None:
     assert await store.get("missing") is None
 
 
-async def test_token_ledger_totals(tmp_path: Path) -> None:
-    ledger = SQLiteTokenLedger(_db(tmp_path))
+async def test_token_ledger_totals(pg_pool: Any) -> None:
+    ledger = PgTokenLedger(pg_pool)
     await ledger.record(session_id="s1", prompt_tokens=10, completion_tokens=5, cached_tokens=2)
     await ledger.record(session_id="s1", prompt_tokens=20, completion_tokens=7)
 
@@ -147,16 +139,16 @@ async def test_token_ledger_totals(tmp_path: Path) -> None:
     assert (await ledger.totals("missing"))["prompt_tokens"] == 0
 
 
-async def test_routing_stats_accumulate(tmp_path: Path) -> None:
-    stats = SQLiteRoutingStats(_db(tmp_path))
+async def test_routing_stats_accumulate(pg_pool: Any) -> None:
+    stats = PgRoutingStats(pg_pool)
     await stats.record(model_id="m1", task_kind="probe", success=True, latency_ms=100)
     await stats.record(model_id="m1", task_kind="probe", success=False, latency_ms=300)
 
     assert await stats.load_all() == {("m1", "probe"): (2, 1, 400)}
 
 
-async def test_repo_index_reverse_dependents(tmp_path: Path) -> None:
-    index = SQLiteRepoIndex(_db(tmp_path))
+async def test_repo_index_reverse_dependents(pg_pool: Any) -> None:
+    index = PgRepoIndex(pg_pool)
     await index.replace_file("proj", "a.py", [("f", "function", 1, 2, "f()")], [])
     await index.replace_file("proj", "b.py", [], [("a.py", "import", "")])
     await index.replace_file("proj", "c.py", [], [("b.py", "import", "")])
@@ -168,8 +160,8 @@ async def test_repo_index_reverse_dependents(tmp_path: Path) -> None:
     assert full == {"b.py": 1, "c.py": 2}
 
 
-async def test_repo_index_replace_removes_stale(tmp_path: Path) -> None:
-    index = SQLiteRepoIndex(_db(tmp_path))
+async def test_repo_index_replace_removes_stale(pg_pool: Any) -> None:
+    index = PgRepoIndex(pg_pool)
     await index.replace_file("proj", "a.py", [("old", "function", 1, 2, "")], [])
     await index.replace_file("proj", "a.py", [("new", "function", 3, 4, "")], [])
 
@@ -177,37 +169,29 @@ async def test_repo_index_replace_removes_stale(tmp_path: Path) -> None:
     assert await index.symbols_named("proj", "new") == [("a.py", "function", 3)]
 
 
-async def test_event_checksum_verifies_and_detects_tamper(tmp_path: Path) -> None:
+async def test_event_checksum_verifies_and_detects_tamper(pg_pool: Any) -> None:
     """阶段7：写入即算校验和；篡改行在启动校验中暴露（只告警不删改）。"""
-    import sqlite3
-
-    store = SQLiteEventStore(_db(tmp_path))
-    await store.init_schema()
+    store = PgEventStore(pg_pool)
     await store.append("s1", "thought", {"text": "a"})
 
     assert await store.verify_checksums() == 0
 
-    with sqlite3.connect(_db(tmp_path)) as conn:
-        conn.execute('UPDATE run_events SET payload = \'{"text": "篡改"}\' WHERE seq = 1')
+    await pg_pool.execute('UPDATE run_events SET payload = \'{"text": "篡改"}\' WHERE seq = 1')
 
     assert await store.verify_checksums() == 1
 
 
-async def test_event_schema_migration_adds_checksum(tmp_path: Path) -> None:
-    """旧库升级：无 checksum 列的 run_events 由 init_schema 补列，写入不炸。"""
-    import sqlite3
-
-    db = _db(tmp_path)
-    with sqlite3.connect(db) as conn:
-        conn.execute(
-            "CREATE TABLE run_events ("
-            " session_id TEXT NOT NULL, seq INTEGER NOT NULL, run_id TEXT NOT NULL DEFAULT '',"
-            " type TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',"
-            " created_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (session_id, seq))"
+async def test_event_schema_has_checksum_column(pg_pool: Any) -> None:
+    """建表即含 checksum 列；写入即计算，空库校验不告警。"""
+    cols = {
+        str(row["column_name"])
+        for row in await pg_pool.fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'run_events'"
         )
+    }
+    assert "checksum" in cols
 
-    store = SQLiteEventStore(db)
-    await store.init_schema()
+    store = PgEventStore(pg_pool)
     event = await store.append("s1", "thought", {"text": "a"})
 
     assert event.seq == 1

@@ -116,17 +116,17 @@ async def test_thoughts_then_snapshot(
 
 
 async def test_stream_writes_session_log(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, pg_pool
 ) -> None:
     """D-05：/optimize/stream 也写 run_events，且不影响 SSE 帧。"""
     from types import SimpleNamespace
 
     from devprompt_ai.interfaces.api import runtime_routes
-    from devprompt_ai.memory.event_store import SQLiteEventStore
+    from devprompt_ai.memory.pg.event_store import PgEventStore
     from devprompt_ai.runtime.events import EventBus
 
     fake = _patch(monkeypatch, FakeStreamService(texts=["先检索代码"]))
-    bus = EventBus(SQLiteEventStore(str(tmp_path / "events.db")))
+    bus = EventBus(PgEventStore(pg_pool))
 
     async def _fake_bundle() -> Any:
         return SimpleNamespace(bus=bus)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -11,16 +11,16 @@ from helpers import (
     FakeStack,
     assert_seq_contiguous,
     make_event,
+    patch_obs,
     seed_trace,
     symbols,
 )
 
-from conftest import patch_obs
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.obs.contract.query import TraceQuery
 from devprompt_ai.domain.obs.contract.trace import TraceKind
 from devprompt_ai.harness.obs.trace_collector import TraceCollectorImpl
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.registry import build_obs_modules
 
 
@@ -56,7 +56,7 @@ async def test_tr01_collects_full_chain(stack: FakeStack) -> None:
     assert any(event.parent_id for event in events), "至少一个事件应有父节点"
 
 
-async def test_tr02_query_tree_and_detail(modules: Any, trace_store: SQLiteTraceStore) -> None:
+async def test_tr02_query_tree_and_detail(modules: Any, trace_store: PgTraceStore) -> None:
     """TR-02：列表/事件分页/调用树/详情与 kind 筛选可用。"""
     events = seed_trace(
         trace_store,
@@ -88,7 +88,7 @@ async def test_tr02_query_tree_and_detail(modules: Any, trace_store: SQLiteTrace
 
 
 async def test_tr03_secrets_are_masked(
-    collector: TraceCollectorImpl, trace_store: SQLiteTraceStore
+    collector: TraceCollectorImpl, trace_store: PgTraceStore
 ) -> None:
     """TR-03：密钥字段落库前掩码，普通字段保留明文。"""
     await collector.start_turn(
@@ -120,7 +120,7 @@ async def test_tr03_secrets_are_masked(
 
 
 async def test_tr04_multi_turn_pagination_is_turn_major(
-    modules: Any, trace_store: SQLiteTraceStore
+    modules: Any, trace_store: PgTraceStore
 ) -> None:
     """TR-04：同一会话两轮 Trace，台账按轮次升序且分页无重漏。"""
     for turn in range(2):
@@ -152,17 +152,16 @@ async def test_tr04_multi_turn_pagination_is_turn_major(
 
 
 async def test_tr05_disabled_module_blocks_api_and_collection(
-    tmp_path: Any, api_client: Any, monkeypatch: pytest.MonkeyPatch
+    pg_pool: Any, api_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """TR-05：模块关闭时 API 返回 6004，采集器不落库。"""
     cfg = AppConfig(  # type: ignore[call-arg]
         _env_file=None,
-        db_path=str(tmp_path / "off.db"),
         obs_trace_enabled=False,
         obs_metrics_enabled=True,
         obs_replay_enabled=True,
     )
-    modules = build_obs_modules(cfg)
+    modules = build_obs_modules(cfg, pg_pool)
     await modules.startup()
     patch_obs(monkeypatch, modules)
 
@@ -176,11 +175,11 @@ async def test_tr05_disabled_module_blocks_api_and_collection(
         )
         == ""
     )
-    store = SQLiteTraceStore(cfg.db_path)
+    store = PgTraceStore(pg_pool)
     assert await store.list_traces("s1") == []
 
 
-async def test_tr06_retention_cleanup(trace_store: SQLiteTraceStore) -> None:
+async def test_tr06_retention_cleanup(trace_store: PgTraceStore) -> None:
     """TR-06：retention_days 清理旧事件；0 表示不清理。"""
     import dataclasses
 
@@ -191,7 +190,7 @@ async def test_tr06_retention_cleanup(trace_store: SQLiteTraceStore) -> None:
     # 新事件用当前时间：make_event 的固定时间会随日期推移被当成过期（时间炸弹）。
     fresh = dataclasses.replace(
         make_event(2, TraceKind.ACTION_END.value),
-        started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        started_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
     )
     await trace_store.append_events([old, fresh])
 
@@ -203,15 +202,16 @@ async def test_tr06_retention_cleanup(trace_store: SQLiteTraceStore) -> None:
 
 
 async def test_tr07_write_failure_is_fail_open(
-    cfg: AppConfig, monkeypatch: pytest.MonkeyPatch
+    cfg: AppConfig, pg_pool: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """TR-07：轮次收尾写失败不阻断业务（buffer 足够大，失败只发生在 end_turn）。"""
     from helpers import build_stack
 
     from devprompt_ai.harness.obs.trace_collector import TraceCollectorImpl
 
-    collector = TraceCollectorImpl(SQLiteTraceStore(cfg.db_path), buffer_size=10000)
-    stack = build_stack(cfg, collector)
+    store = PgTraceStore(pg_pool)
+    collector = TraceCollectorImpl(store, buffer_size=10000)
+    stack = build_stack(cfg, collector, store, pg_pool)
 
     async def _boom(_events: Any) -> None:
         raise OSError("write failed")
@@ -229,11 +229,13 @@ async def test_tr07_write_failure_is_fail_open(
     assert collector._partial, "写失败后应标记 partial"  # noqa: SLF001
 
 
-async def test_tr08_symbols_recorded_when_no_override(cfg: AppConfig, modules: Any) -> None:
+async def test_tr08_symbols_recorded_when_no_override(
+    cfg: AppConfig, modules: Any, pg_pool: Any
+) -> None:
     """TR-08：无 symbols_override 时符号表调用也应被录制（Replay 前提）。"""
     from helpers import build_stack
 
-    stack = build_stack(cfg, modules.collector, record_symbols=True)
+    stack = build_stack(cfg, modules.collector, modules.trace_store, pg_pool, record_symbols=True)
     snapshot = await stack.service.optimize(
         "local",
         str(SAMPLE_PROJECT),
@@ -248,7 +250,9 @@ async def test_tr08_symbols_recorded_when_no_override(cfg: AppConfig, modules: A
     assert symbols()  # 固定夹具非空
 
 
-async def test_tr09_llm_tokens_follow_usage_aggregate(cfg: AppConfig, modules: Any) -> None:
+async def test_tr09_llm_tokens_follow_usage_aggregate(
+    cfg: AppConfig, modules: Any, pg_pool: Any
+) -> None:
     """TR-09（D-06）：LLM 节点 tokens 取本次调用的请求级聚合差值。"""
     from helpers import FakeGenerator, build_stack
 
@@ -259,7 +263,9 @@ async def test_tr09_llm_tokens_follow_usage_aggregate(cfg: AppConfig, modules: A
             _record_usage({"total_tokens": 321, "prompt_tokens": 300, "completion_tokens": 21})
             return await super().generate_single(ctx, locale, fallback=fallback)
 
-    stack = build_stack(cfg, modules.collector, generator=UsageGenerator())
+    stack = build_stack(
+        cfg, modules.collector, modules.trace_store, pg_pool, generator=UsageGenerator()
+    )
     snapshot = await stack.service.optimize(
         "local",
         str(SAMPLE_PROJECT),

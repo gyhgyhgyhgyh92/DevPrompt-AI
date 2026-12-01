@@ -1,26 +1,24 @@
-"""运行时层测试：事件 seq/重放、会话并发闸、运行生命周期与解耦。"""
+"""运行时层测试：事件 seq/重放、会话并发闸、运行生命周期与解耦。
+
+存储（2026-11-30）：SQLite 已退场，事件/运行记录直接建在 pg_pool 上。
+"""
 
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
 from devprompt_ai.domain.errors import StateError
 from devprompt_ai.domain.progress import ProgressEvent
-from devprompt_ai.memory.event_store import SQLiteEventStore
-from devprompt_ai.memory.run_store import SQLiteRunStore
+from devprompt_ai.memory.pg.event_store import PgEventStore
+from devprompt_ai.memory.pg.run_store import PgRunStore
 from devprompt_ai.runtime.events import EventBus, EventSink, follow
 from devprompt_ai.runtime.runs import RunManager
 from devprompt_ai.runtime.sessions import SessionPool
 from devprompt_ai.runtime.streams import sse_frame
 from devprompt_ai.service import FlowSnapshot, ForgeService
-
-
-def _db(tmp_path: Path) -> str:
-    return str(tmp_path / "runtime.db")
 
 
 class _FakeService:
@@ -38,7 +36,7 @@ class _FakeService:
         return FlowSnapshot(session_id="s1", status="done", state="DONE")
 
 
-async def _wait_done(store: SQLiteRunStore, run_id: str, timeout: float = 2.0) -> None:
+async def _wait_done(store: PgRunStore, run_id: str, timeout: float = 2.0) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         record = await store.get(run_id)
@@ -48,9 +46,8 @@ async def _wait_done(store: SQLiteRunStore, run_id: str, timeout: float = 2.0) -
     raise AssertionError("运行未在超时内结束")
 
 
-async def test_event_bus_appends_and_replays(tmp_path: Path) -> None:
-    store = SQLiteEventStore(_db(tmp_path))
-    bus = EventBus(store)
+async def test_event_bus_appends_and_replays(pg_pool) -> None:  # type: ignore[no-untyped-def]
+    bus = EventBus(PgEventStore(pg_pool))
 
     await bus.append("s1", "thought", {"text": "a"})
     await bus.append("s1", "action", {"title": "b"})
@@ -59,8 +56,8 @@ async def test_event_bus_appends_and_replays(tmp_path: Path) -> None:
     assert [e.seq for e in await bus.history_before("s1", 2, limit=1)] == [1]
 
 
-async def test_event_sink_translates_progress(tmp_path: Path) -> None:
-    bus = EventBus(SQLiteEventStore(_db(tmp_path)))
+async def test_event_sink_translates_progress(pg_pool) -> None:  # type: ignore[no-untyped-def]
+    bus = EventBus(PgEventStore(pg_pool))
     sink = EventSink(bus, "s1", "r1")
 
     await sink.emit(ProgressEvent(text="hi", phase="INIT"))
@@ -71,7 +68,7 @@ async def test_event_sink_translates_progress(tmp_path: Path) -> None:
     assert events[0].payload["text"] == "hi"
 
 
-async def test_session_pool_rejects_concurrent_run(tmp_path: Path) -> None:
+async def test_session_pool_rejects_concurrent_run() -> None:
     pool = SessionPool()
     assert pool.try_acquire("s1", "r1") is True
     task = asyncio.create_task(asyncio.sleep(1))
@@ -85,10 +82,9 @@ async def test_session_pool_rejects_concurrent_run(tmp_path: Path) -> None:
         await task
 
 
-async def test_run_manager_decouples_execution_from_caller(tmp_path: Path) -> None:
-    db = _db(tmp_path)
-    runs = SQLiteRunStore(db)
-    bus = EventBus(SQLiteEventStore(db))
+async def test_run_manager_decouples_execution_from_caller(pg_pool) -> None:  # type: ignore[no-untyped-def]
+    runs = PgRunStore(pg_pool)
+    bus = EventBus(PgEventStore(pg_pool))
     pool = SessionPool()
     service = _FakeService()
     manager = RunManager(
@@ -111,10 +107,9 @@ async def test_run_manager_decouples_execution_from_caller(tmp_path: Path) -> No
     assert pool.active_run("s1") is None
 
 
-async def test_run_manager_rejects_second_run_on_same_session(tmp_path: Path) -> None:
-    db = _db(tmp_path)
-    runs = SQLiteRunStore(db)
-    bus = EventBus(SQLiteEventStore(db))
+async def test_run_manager_rejects_second_run_on_same_session(pg_pool) -> None:  # type: ignore[no-untyped-def]
+    runs = PgRunStore(pg_pool)
+    bus = EventBus(PgEventStore(pg_pool))
     pool = SessionPool()
     manager = RunManager(
         service=cast(ForgeService, _FakeService(delay=0.2)),
@@ -131,12 +126,11 @@ async def test_run_manager_rejects_second_run_on_same_session(tmp_path: Path) ->
     await _wait_done(runs, first.run_id)
 
 
-async def test_run_manager_cancel_marks_aborted(tmp_path: Path) -> None:
-    db = _db(tmp_path)
-    runs = SQLiteRunStore(db)
+async def test_run_manager_cancel_marks_aborted(pg_pool) -> None:  # type: ignore[no-untyped-def]
+    runs = PgRunStore(pg_pool)
     manager = RunManager(
         service=cast(ForgeService, _FakeService(delay=5)),
-        bus=EventBus(SQLiteEventStore(db)),
+        bus=EventBus(PgEventStore(pg_pool)),
         runs=runs,
         pool=SessionPool(),
         serialize=lambda snapshot: {"status": snapshot.status},
@@ -151,8 +145,8 @@ async def test_run_manager_cancel_marks_aborted(tmp_path: Path) -> None:
     assert finished.status == "aborted"
 
 
-async def test_follow_replays_then_finishes_on_stop(tmp_path: Path) -> None:
-    bus = EventBus(SQLiteEventStore(_db(tmp_path)))
+async def test_follow_replays_then_finishes_on_stop(pg_pool) -> None:  # type: ignore[no-untyped-def]
+    bus = EventBus(PgEventStore(pg_pool))
     await bus.append("s1", "thought", {"text": "old"})
     await bus.append("s1", "stop", {"status": "done"})
 

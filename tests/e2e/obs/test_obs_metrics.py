@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from helpers import SAMPLE_PROJECT, FakeStack, make_event, seed_trace
+from helpers import SAMPLE_PROJECT, FakeStack, make_event, patch_obs, seed_trace
 
-from conftest import patch_obs
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.obs.contract.query import (
     AggregateQuery,
@@ -15,12 +14,12 @@ from devprompt_ai.domain.obs.contract.query import (
     MetricSeries,
 )
 from devprompt_ai.domain.obs.metrics.rules import MetricThresholds, evaluate
-from devprompt_ai.memory.metrics_alert_store import SQLiteAlertStore
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.metrics_alert_store import PgAlertStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 from devprompt_ai.obs.registry import build_obs_modules
 
 
-async def test_mt01_aggregates_all_dimensions(modules: Any, trace_store: SQLiteTraceStore) -> None:
+async def test_mt01_aggregates_all_dimensions(modules: Any, trace_store: PgTraceStore) -> None:
     """MT-01：kind/name/model/turn/status 五维与时间桶聚合正确。"""
     await trace_store.append_events(
         seed_trace(
@@ -116,11 +115,11 @@ def test_mt02_rule_thresholds_and_severity() -> None:
     assert none == []
 
 
-async def test_mt03_alert_lifecycle(tmp_path: Any) -> None:
+async def test_mt03_alert_lifecycle(pg_pool: Any) -> None:
     """MT-03：active 新增/更新 → 条件消失 resolved，冷却字段存在。"""
     from devprompt_ai.domain.obs.contract.query import AlertDraft
 
-    store = SQLiteAlertStore(str(tmp_path / "alerts.db"), cooldown_s=300)
+    store = PgAlertStore(pg_pool, cooldown_s=300)
     await store.init_schema()
     draft = AlertDraft(
         rule_id="p95_duration",
@@ -147,7 +146,7 @@ async def test_mt03_alert_lifecycle(tmp_path: Any) -> None:
 
 
 async def test_mt04_concurrent_evaluation_is_idempotent(
-    modules: Any, trace_store: SQLiteTraceStore
+    modules: Any, trace_store: PgTraceStore
 ) -> None:
     """MT-04（D-03）：同 scope 并发评估不产生唯一索引冲突。"""
     import asyncio
@@ -185,15 +184,14 @@ async def test_mt05_empty_data(modules: Any) -> None:
 
 
 async def test_mt06_disabled_module_returns_6004(
-    tmp_path: Any, api_client: Any, monkeypatch: pytest.MonkeyPatch
+    pg_pool: Any, api_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """MT-06：模块关闭时 API 返回 6004。"""
     cfg = AppConfig(  # type: ignore[call-arg]
         _env_file=None,
-        db_path=str(tmp_path / "off.db"),
         obs_metrics_enabled=False,
     )
-    modules = build_obs_modules(cfg)
+    modules = build_obs_modules(cfg, pg_pool)
     await modules.startup()
     patch_obs(monkeypatch, modules)
     resp = await api_client.get("/api/v1/obs/metrics/config")
@@ -221,11 +219,11 @@ async def test_mt07_fake_run_metrics_cover_session(modules: Any, stack: FakeStac
     assert config["p95_ms_warn"] == 5000
 
 
-async def test_mt08_alert_reopens_after_resolution(tmp_path: Any) -> None:
+async def test_mt08_alert_reopens_after_resolution(pg_pool: Any) -> None:
     """MT-08（D-03）：告警 resolved 后再次触发可重新进入 active 并再次恢复。"""
     from devprompt_ai.domain.obs.contract.query import AlertDraft
 
-    store = SQLiteAlertStore(str(tmp_path / "alerts-reopen.db"), cooldown_s=0)
+    store = PgAlertStore(pg_pool, cooldown_s=0)
     await store.init_schema()
     draft = AlertDraft(
         rule_id="p95_duration",

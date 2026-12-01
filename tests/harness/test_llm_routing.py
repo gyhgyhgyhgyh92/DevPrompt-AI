@@ -12,17 +12,11 @@ from pydantic import BaseModel
 from devprompt_ai.config import AppConfig
 from devprompt_ai.harness import llm as llm_mod
 from devprompt_ai.harness.llm import _FAILOVER_CODES, _resolve_chain, chat_structured
-from devprompt_ai.harness.model_candidates import invalidate_routing_stats_cache
-from devprompt_ai.memory.routing_stats import SQLiteRoutingStats
+from devprompt_ai.memory.pg.routing_stats import PgRoutingStats
 
 
 class _Probe(BaseModel):
     value: str = "ok"
-
-
-@pytest.fixture(autouse=True)
-def _clean_stats_cache() -> None:
-    invalidate_routing_stats_cache()
 
 
 def _entry(entry_id: str, model_id: str) -> dict[str, object]:
@@ -205,20 +199,22 @@ async def test_quota_failure_failovers_to_next_candidate(
 
 
 async def test_routing_stats_recorded_per_attempt(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+    monkeypatch: pytest.MonkeyPatch, pg_pool: object
 ) -> None:
     """G9：每次尝试落账（成功/失败与耗时），仅供观测，不参与候选选择。"""
-    db_path = str(tmp_path) + "/ledger.db"  # type: ignore[operator]
     cfg = AppConfig(  # type: ignore[call-arg]
         _env_file=None,
-        db_path=db_path,
         llm_model="model-x",
         llm_base_url="https://api.example.com/x",
         llm_api_key="k-x",
     )
+    stats_store = PgRoutingStats(pg_pool)  # type: ignore[arg-type]
+    llm_mod.configure_routing_stats(stats_store)
     monkeypatch.setattr(llm_mod, "load_candidates", lambda: [])
 
-    async def fake_run(agent: object, payload: object, timeout: float, **_kw: object) -> object:
+    async def fake_run(
+        agent: object, payload: object, timeout: float, **_kw: object  # noqa: ASYNC109
+    ) -> object:
         class _R:
             final_output = '{"value": "ok"}'
             usage = None
@@ -227,8 +223,11 @@ async def test_routing_stats_recorded_per_attempt(
 
     monkeypatch.setattr(llm_mod, "_run_with_retry", fake_run)
 
-    await chat_structured(cfg, _Probe, "sys", "user", purpose="probe")
+    try:
+        await chat_structured(cfg, _Probe, "sys", "user", purpose="probe")
+        stats = await PgRoutingStats(pg_pool).load_all()  # type: ignore[arg-type]
+    finally:
+        llm_mod.configure_routing_stats(None)
 
-    stats = await SQLiteRoutingStats(db_path).load_all()
     assert stats[("model-x", "probe")][0] == 1
     assert stats[("model-x", "probe")][1] == 1

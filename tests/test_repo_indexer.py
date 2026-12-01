@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from devprompt_ai.harness.repo_indexer import collect_python_files, impact_for, index_project
+from devprompt_ai.memory.pg.repo_index import PgRepoIndex
 
 
 def _project(tmp_path: Path) -> Path:
@@ -28,25 +30,25 @@ def test_collect_skips_vendor_dirs(tmp_path: Path) -> None:
     assert all("node_modules" not in item for item in files)
 
 
-async def test_index_project_records_symbols_and_edges(tmp_path: Path) -> None:
+async def test_index_project_records_symbols_and_edges(tmp_path: Path, pg_pool: Any) -> None:
     root = _project(tmp_path)
-    db = str(tmp_path / "index.db")
+    index = PgRepoIndex(pg_pool)
 
-    indexed, failed = await index_project(db, str(root))
+    indexed, failed = await index_project(index, str(root))
 
     assert indexed == 2, "pkg/__init__.py 与 pkg/mod.py 成功"
     assert failed == 1, "语法错误文件只计数、不阻断"
 
-    impact = await impact_for(db, str(root), "pkg/mod.py")
+    impact = await impact_for(index, str(root), "pkg/mod.py")
     assert impact.get("pkg/__init__.py") == 1
 
 
-async def test_index_is_idempotent(tmp_path: Path) -> None:
+async def test_index_is_idempotent(tmp_path: Path, pg_pool: Any) -> None:
     root = _project(tmp_path)
-    db = str(tmp_path / "index.db")
+    index = PgRepoIndex(pg_pool)
 
-    first = await index_project(db, str(root))
-    second = await index_project(db, str(root))
+    first = await index_project(index, str(root))
+    second = await index_project(index, str(root))
 
     assert first == second
-    assert (await impact_for(db, str(root), "pkg/mod.py")) == {"pkg/__init__.py": 1}
+    assert (await impact_for(index, str(root), "pkg/mod.py")) == {"pkg/__init__.py": 1}

@@ -6,12 +6,11 @@ import time
 from typing import Any
 
 import pytest
-from helpers import make_event, percentile, seed_trace
+from helpers import make_event, patch_obs, percentile, seed_trace
 
-from conftest import patch_obs
 from devprompt_ai.domain.obs.contract.trace import TraceKind
 from devprompt_ai.harness.obs.trace_collector import TraceCollectorImpl
-from devprompt_ai.memory.trace_store import SQLiteTraceStore
+from devprompt_ai.memory.pg.trace_store import PgTraceStore
 
 pytestmark = [pytest.mark.e2e, pytest.mark.perf]
 
@@ -20,7 +19,7 @@ def _p95(values: list[float]) -> float:
     return percentile(values, 95)
 
 
-async def test_pf01_collection_latency_under_200ms(trace_store: SQLiteTraceStore) -> None:
+async def test_pf01_collection_latency_under_200ms(trace_store: PgTraceStore) -> None:
     """PF-01：单事件采集（record→flush→可查）P95 ≤200ms。"""
     collector = TraceCollectorImpl(trace_store, buffer_size=1)
     await collector.start_turn(
@@ -63,7 +62,7 @@ async def test_pf01_collection_latency_under_200ms(trace_store: SQLiteTraceStore
 
 
 async def test_pf02_query_latency_under_500ms(
-    modules: Any, trace_store: SQLiteTraceStore, api_client: Any, monkeypatch: pytest.MonkeyPatch
+    modules: Any, trace_store: PgTraceStore, api_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """PF-02：5000 条 Trace 事件下 5 个只读端点 P95 ≤500ms。"""
     trace_ids: list[str] = []
@@ -100,7 +99,7 @@ async def test_pf02_query_latency_under_500ms(
     assert _p95(samples) <= 500, f"查询 P95 超限：{_p95(samples):.1f}ms"
 
 
-async def test_pf03_completeness_at_least_99_9(trace_store: SQLiteTraceStore) -> None:
+async def test_pf03_completeness_at_least_99_9(trace_store: PgTraceStore) -> None:
     """PF-03：10000 条合成事件写读一致，完整率 ≥99.9%。"""
     inserted = 0
     for trace_index in range(100):

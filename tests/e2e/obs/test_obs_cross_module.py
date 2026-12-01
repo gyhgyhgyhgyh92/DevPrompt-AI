@@ -112,7 +112,9 @@ async def test_xm03_action_nodes_match_log_actions(
     assert actual == expected
 
 
-async def test_xm04_replay_nodes_belong_to_trace(stack: FakeStack, modules: Any) -> None:
+async def test_xm04_replay_nodes_belong_to_trace(
+    stack: FakeStack, modules: Any, pg_pool: Any
+) -> None:
     """XM-04：回放节点 kind ⊆ 左 Trace kind，left_trace_id 归属同一会话。"""
     snapshot = await stack.service.optimize(
         "local", str(SAMPLE_PROJECT), SENTENCE, request_id="req-xm4"
@@ -120,10 +122,10 @@ async def test_xm04_replay_nodes_belong_to_trace(stack: FakeStack, modules: Any)
     await stack.collector.flush_all()
     trace = (await stack.store.list_traces(snapshot.session_id))[0]
     events = await stack.store.list_trace_events(trace.trace_id)
-    from devprompt_ai.memory.replay_store import SQLiteReplayStore
+    from devprompt_ai.memory.pg.replay_store import PgReplayStore
     from devprompt_ai.obs.replay_service import ReplayService
 
-    service = ReplayService(stack.store, SQLiteReplayStore(modules.cfg.db_path), modules.cfg)
+    service = ReplayService(stack.store, PgReplayStore(pg_pool), modules.cfg)
     await service.startup()
     record = await service.create(
         mode="compare", left_trace_id=trace.trace_id, right_trace_id=trace.trace_id
