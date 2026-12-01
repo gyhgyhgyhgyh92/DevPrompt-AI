@@ -23,6 +23,13 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy
 REPO_ROOT = Path(os.path.abspath(os.path.join(SPECPATH, '..', '..'))).resolve()
 ENTRY = REPO_ROOT / 'src' / 'devprompt_ai' / 'desktop.py'
 
+# 内嵌 PostgreSQL（2026-11-30）：pg0 的 wheel 自带 pg0.exe，但 PyInstaller 不会
+# 自动收集包内可执行文件；漏了它的后果是装机后首次启动才报「找不到数据库」。
+import pg0 as _pg0  # noqa: E402
+
+_PG0_BIN = Path(_pg0.__file__).resolve().parent / 'bin' / 'pg0.exe'
+_BINARIES = [(str(_PG0_BIN), 'pg0/bin')] if _PG0_BIN.exists() else []
+
 IS_WINDOWS = sys.platform == 'win32'
 IS_MACOS = sys.platform == 'darwin'
 
@@ -131,7 +138,7 @@ if IS_MACOS:
 a = Analysis(
     [ENTRY],
     pathex=[os.path.join(REPO_ROOT, 'src')],
-    binaries=[],
+    binaries=_BINARIES,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

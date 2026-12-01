@@ -140,6 +140,89 @@ def build_sidecar() -> None:
         raise SystemExit(f"PyInstaller output missing: {exe}")
 
 
+def _install_embedded_python(target: Path) -> bool:
+    """下载官方 Windows 嵌入式解释器并解压到 ``hindsight-python/``（仅 Windows）。
+
+    - 版本/镜像可覆盖：``DPROMPT_HINDSIGHT_PYTHON_VERSION``（默认 3.13.1）、
+      ``DPROMPT_PYTHON_EMBED_URL``（默认 python.org 官方 FTP）；
+    - 嵌入式包的 ``._pth`` 默认忽略环境变量，必须把 ``hindsight-site`` 写进
+      ``sys.path``（相对 exe 目录），并启用 ``import site``。
+    """
+    import urllib.request
+    import zipfile
+
+    version = os.environ.get("DPROMPT_HINDSIGHT_PYTHON_VERSION", "3.13.1")
+    url = os.environ.get("DPROMPT_PYTHON_EMBED_URL") or (
+        f"https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip"
+    )
+    archive = DIST / f"python-{version}-embed-amd64.zip"
+    print(f"  downloading interpreter <- {url}", flush=True)
+    urllib.request.urlretrieve(url, archive)
+    target.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(target)
+    pth_files = list(target.glob("python*._pth"))
+    if not pth_files:
+        return False
+    pth = pth_files[0]
+    lines = [
+        line for line in pth.read_text(encoding="utf-8").splitlines() if not line.startswith("#")
+    ]
+    lines.append("..\\hindsight-site")
+    pth.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    archive.unlink(missing_ok=True)
+    return True
+
+
+def collect_hindsight() -> None:
+    """Hindsight 服务端：装进 sidecar 旁边的独立目录（2026-11-30）。
+
+    与服务端依赖分开装是硬约束：``hindsight-api-slim`` 要求 ``uvicorn>=0.38``，
+    与 sidecar 自身的 ``uvicorn<0.35`` 冲突，只能靠独立运行时/独立站点目录隔离。
+    解释器三选一（按优先级）：已解压的 ``hindsight-python``、构建机预置
+    （``desktop/runtime/python`` 或 ``DPROMPT_HINDSIGHT_PYTHON_DIR``）、
+    官方嵌入式包自动下载（仅 Windows）。全部缺失时只警告——记忆引擎进入
+    ``memory_disabled``，主功能不受影响。
+    """
+    print("==> [3b/5] Hindsight server runtime", flush=True)
+    target = SIDECAR_DIST / "devprompt-ai-desktop"
+    site = target / "hindsight-site"
+
+    interpreter = target / "hindsight-python" / tool_filename("python")
+    if not interpreter.exists():
+        source = Path(
+            os.environ.get("DPROMPT_HINDSIGHT_PYTHON_DIR", str(DESKTOP_DIR / "runtime" / "python"))
+        )
+        preset = source / ("python.exe" if IS_WINDOWS else "bin/python3")
+        if IS_WINDOWS and preset.exists():
+            shutil.copytree(source, target / "hindsight-python", dirs_exist_ok=True)
+            print(f"  bundled interpreter <- {source}", flush=True)
+        elif IS_WINDOWS and _install_embedded_python(target / "hindsight-python"):
+            print("  interpreter downloaded (python.org embeddable)", flush=True)
+        else:
+            print(
+                "  ! interpreter unavailable; memory engine stays memory_disabled "
+                "(set DPROMPT_HINDSIGHT_PYTHON_DIR or allow python.org access)",
+                flush=True,
+            )
+            return
+        interpreter = target / "hindsight-python" / tool_filename("python")
+
+    run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            str(interpreter),
+            "-r",
+            str(DESKTOP_DIR / "requirements-hindsight.txt"),
+            "--target",
+            str(site),
+        ]
+    )
+
+
 def collect_tools() -> None:
     print("==> [4/5] collect rg / ctags", flush=True)
     TOOLS_DIR.mkdir(parents=True, exist_ok=True)
@@ -167,6 +250,7 @@ def main() -> int:
     build_frontend()
     build_shell()
     build_sidecar()
+    collect_hindsight()
     collect_tools()
     build_installer()
     print("==> desktop build done:", DIST / "packages", flush=True)
