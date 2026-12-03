@@ -165,7 +165,7 @@ def create_app() -> FastAPI:
     cfg = AppConfig()
     cfg.validate()
     install_file_sink(cfg.log_dir)
-    app = FastAPI(title="DevPrompt AI", version="0.4.0")  # x-release-please-version
+    app = FastAPI(title="DevPrompt AI", version="0.5.0")  # x-release-please-version
     origins = [o.strip() for o in cfg.cors_origins.split(",") if o.strip()]
     app.add_middleware(
         CORSMiddleware,

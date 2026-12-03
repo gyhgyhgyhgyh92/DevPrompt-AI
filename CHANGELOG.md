@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.4.0...v0.5.0) (2026-12-03)
+
+
+### Features
+
+* **memory:** Hindsight 双层记忆——适配器、dreaming 三阶段与 MCP 工具 ([bd37718](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/bd3771899c8e981160aebd8e14302b22dca68bf7))
+* **storage:** PostgreSQL 唯一后端，SQLite 存储整体退场 ([b69b359](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/b69b3597a6a55c56cc5e15aa910d31a12baa78d8))
+
+
+### Bug Fixes
+
+* **memory:** Hindsight 子进程整树回收，杜绝强杀后孤儿 ([411894c](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/411894c1ce7489086eabf2b52eb26e76937d88e2))
+
+
+### Code Refactoring
+
+* **reflection:** 移除 agentmemory 经验旁路，项目记忆由 Hindsight 接管 ([050f74d](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/commit/050f74dfeae31952308def98fdde43d814c2d1b3))
+
 ## [0.4.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.3.0...v0.4.0) (2026-11-29)
 
 
