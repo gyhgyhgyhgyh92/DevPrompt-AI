@@ -34,6 +34,7 @@ import {
   ObsReplayRunSchema,
   ObsTraceTreeSchema,
 } from '../schemas/obs'
+import { MemoryForgetSchema, MemoryListSchema } from '../schemas/memory'
 import { StreamEventSchema, type ActionPayload } from '../schemas/stream'
 import {
   InterventionAnswerSchema,
@@ -59,6 +60,7 @@ import type {
   HealthResponse,
   HistoryUpdateRequest,
   OptimizeRequest,
+  MemoryListResponse,
   PagedHistoryItem,
   PagedTurnSummary,
   ScanResponse,
@@ -106,6 +108,10 @@ export const ENDPOINTS = {
   historyItem: (sessionId: string) => `${API_BASE_URL}/history/${encodeURIComponent(sessionId)}`,
   projectScan: (project: string) =>
     `${API_BASE_URL}/project/scan?project=${encodeURIComponent(project)}`,
+  memory: (project: string, limit: number) =>
+    `${API_BASE_URL}/memory?project=${encodeURIComponent(project)}&limit=${limit}`,
+  memoryItem: (memoryId: string, project: string) =>
+    `${API_BASE_URL}/memory/${encodeURIComponent(memoryId)}?project=${encodeURIComponent(project)}`,
   modelCatalog: (providerId: string) =>
     `${API_BASE_URL}/settings/models/catalog?provider_id=${encodeURIComponent(providerId)}`,
   refreshModelCatalog: `${API_BASE_URL}/settings/models/catalog/refresh`,
@@ -523,6 +529,33 @@ export function scanProject(project: string, signal?: AbortSignal): Promise<Scan
     schema: ScanResponseSchema,
     signal,
   })
+}
+
+/** GET /memory：项目桶下的长期记忆（项目路径为空时读全局桶）。 */
+export function getMemories(
+  project: string,
+  limit = 50,
+  signal?: AbortSignal,
+): Promise<MemoryListResponse> {
+  return request(ENDPOINTS.memory(project, limit), {
+    method: 'GET',
+    schema: MemoryListSchema,
+    signal,
+  })
+}
+
+/** DELETE /memory/{id}：把一条记忆标记为失效（可逆，不物理删除），返回失效条数。 */
+export function deleteMemory(
+  memoryId: string,
+  project: string,
+  signal?: AbortSignal,
+): Promise<number> {
+  return request(ENDPOINTS.memoryItem(memoryId, project), {
+    method: 'DELETE',
+    schema: MemoryForgetSchema,
+    hasSideEffect: true,
+    signal,
+  }).then((data) => data.deleted)
 }
 
 /** GET 模型目录：读上次落库快照（不联网）。键为供应商 id（2026-10-18 供应商中心化）。 */

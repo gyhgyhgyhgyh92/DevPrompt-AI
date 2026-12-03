@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { Activity, Info, Palette, Plug, Settings, ShieldCheck, X } from 'lucide-react'
+import { Activity, Database, Info, Palette, Plug, Settings, ShieldCheck, X } from 'lucide-react'
 import { getSettings } from '../../api/endpoints'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useSettingsStore } from '../../stores/useSettingsStore'
@@ -9,6 +9,7 @@ import { AboutPanel } from './AboutPanel'
 import { AppearancePanel } from './AppearancePanel'
 import { errorMessage } from './errorMessage'
 import { ExtensionsPanel } from './ExtensionsPanel'
+import { MemoryPanel } from './MemoryPanel'
 import { ModelServicePanel } from './ModelServicePanel'
 import { SecurityPanel } from './SecurityPanel'
 import styles from './settings.module.css'
@@ -24,7 +25,7 @@ export interface SettingsModalProps {
 }
 
 /** 弹窗内可切换的面板；左侧导航里的可观测性项是跳转入口（独立页面），不属此列。 */
-type PanelKey = 'model-service' | 'appearance' | 'security' | 'extensions' | 'about'
+type PanelKey = 'model-service' | 'appearance' | 'security' | 'extensions' | 'memory' | 'about'
 type NavKey = PanelKey | 'observability'
 
 /** 可观测性独立页面路由（内容唯一一份，弹窗内不再展开，MUST-10）。 */
@@ -36,6 +37,7 @@ const NAV_KEYS: NavKey[] = [
   'observability',
   'security',
   'extensions',
+  'memory',
   'about',
 ]
 
@@ -49,6 +51,7 @@ const TAB_ICONS: Record<NavKey, typeof Settings> = {
   observability: Activity,
   security: ShieldCheck,
   extensions: Plug,
+  memory: Database,
   about: Info,
 }
 
@@ -181,6 +184,7 @@ export function SettingsModal(props: SettingsModalProps) {
             {activeTab === 'appearance' ? <AppearancePanel /> : null}
             {activeTab === 'security' ? <SecurityPanel /> : null}
             {activeTab === 'extensions' ? <ExtensionsPanel /> : null}
+            {activeTab === 'memory' ? <MemoryPanel /> : null}
             {activeTab === 'about' ? <AboutPanel /> : null}
           </div>
         </div>

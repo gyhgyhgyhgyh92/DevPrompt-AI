@@ -133,6 +133,16 @@ async def test_retain_carries_provenance_and_stable_operation_id() -> None:
     assert first["operation_id"] == second["operation_id"]
 
 
+async def test_retain_without_session_omits_append_mode() -> None:
+    """无 session 的候选没有 document_id：带 append 会被服务端 400 拒绝。"""
+    memory, stub = _memory()
+
+    await memory.aretain("proj", _candidate(session_id=""))
+
+    assert stub.retains[0]["document_id"] is None
+    assert stub.retains[0]["update_mode"] is None
+
+
 async def test_failure_degrades_and_short_circuits() -> None:
     memory, stub = _memory()
     stub.error = RuntimeError("down")
@@ -156,9 +166,7 @@ async def test_forget_invalidates_only_valid_memories() -> None:
     ]
 
     assert await memory.aforget("proj", session_id="s1") == 1
-    assert stub.lists == [
-        {"bank": "proj", "document_id": "session:s1", "limit": 100, "offset": 0}
-    ]
+    assert stub.lists == [{"bank": "proj", "document_id": "session:s1", "limit": 100, "offset": 0}]
     assert stub.memory.updated == [("proj", "a", "invalidated")]
     assert await memory.aforget("proj") == 0
 
@@ -174,3 +182,40 @@ async def test_get_maps_memory_and_tolerates_missing() -> None:
     assert hit is not None and (hit.memory_id, hit.text, hit.tags) == ("m1", "正文", ("curated",))
     assert await memory.aget("proj", "m2") is None  # 空正文按不存在处理
     assert await memory.aget("proj", "") is None
+
+
+async def test_list_skips_invalidated_and_maps_fields() -> None:
+    memory, stub = _memory()
+    stub.pages = [
+        [
+            SimpleNamespace(
+                id="a", text=" 项目用 pnpm ", tags=["note"], state="valid", fact_type="world"
+            ),
+            SimpleNamespace(
+                id="b", text="旧约定", tags=None, state="invalidated", fact_type="world"
+            ),
+            SimpleNamespace(
+                id="c",
+                text="派生观察",
+                tags=None,
+                state="valid",
+                fact_type="observation",
+                source_memory_ids=["a"],
+            ),
+            SimpleNamespace(id="d", text="  ", tags=None, state="valid", fact_type="world"),
+        ]
+    ]
+
+    hits = await memory.alist("proj", limit=10, offset=5)
+
+    assert [(h.memory_id, h.text, h.tags) for h in hits] == [("a", "项目用 pnpm", ("note",))]
+    assert stub.lists == [{"bank": "proj", "limit": 10, "offset": 5}]
+
+
+async def test_invalidate_marks_state_and_rejects_empty_id() -> None:
+    memory, stub = _memory()
+
+    assert await memory.ainvalidate("proj", "a") is True
+    assert stub.memory.updated == [("proj", "a", "invalidated")]
+    assert await memory.ainvalidate("proj", "  ") is False
+    assert stub.memory.updated == [("proj", "a", "invalidated")]

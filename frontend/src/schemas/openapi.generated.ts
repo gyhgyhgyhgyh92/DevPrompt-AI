@@ -215,6 +215,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Memory
+         * @description 项目记忆列表（管理界面）：按写入顺序返回，失效项已剔除。
+         */
+        get: operations["get_memory_api_v1_memory_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Session Memory
+         * @description 按来源会话批量失效记忆（枚举 document_id，分页有上限）。
+         */
+        delete: operations["delete_session_memory_api_v1_memory_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memory/{memory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Memory
+         * @description 标记一条记忆失效（可逆，不物理删除）。
+         */
+        delete: operations["delete_memory_api_v1_memory__memory_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/obs/logs/events": {
         parameters: {
             query?: never;
@@ -790,6 +834,44 @@ export interface components {
              */
             code: number;
             data?: components["schemas"]["LogEventsPayload"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            /**
+             * Request Id
+             * @default
+             */
+            request_id: string;
+        };
+        /** ApiResponse[MemoryForgetResponse] */
+        ApiResponse_MemoryForgetResponse_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["MemoryForgetResponse"] | null;
+            /**
+             * Message
+             * @default ok
+             */
+            message: string;
+            /**
+             * Request Id
+             * @default
+             */
+            request_id: string;
+        };
+        /** ApiResponse[MemoryListResponse] */
+        ApiResponse_MemoryListResponse_: {
+            /**
+             * Code
+             * @default 0
+             */
+            code: number;
+            data?: components["schemas"]["MemoryListResponse"] | null;
             /**
              * Message
              * @default ok
@@ -1498,6 +1580,47 @@ export interface components {
              * @default
              */
             url: string;
+        };
+        /**
+         * MemoryForgetResponse
+         * @description DELETE /memory 数据体：实际失效的条数（0 = 未命中或记忆未启用）。
+         */
+        MemoryForgetResponse: {
+            /**
+             * Deleted
+             * @default 0
+             */
+            deleted: number;
+        };
+        /**
+         * MemoryItemPayload
+         * @description 一条长期记忆（管理界面展示 + 定点删除用）。
+         */
+        MemoryItemPayload: {
+            /** Memory Id */
+            memory_id: string;
+            /**
+             * Score
+             * @default 0
+             */
+            score: number;
+            /** Tags */
+            tags?: string[];
+            /** Text */
+            text: string;
+        };
+        /**
+         * MemoryListResponse
+         * @description GET /memory 数据体：该项目桶下的记忆。
+         */
+        MemoryListResponse: {
+            /** Items */
+            items?: components["schemas"]["MemoryItemPayload"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
         };
         /** MetricSummaryPayload */
         MetricSummaryPayload: {
@@ -2808,6 +2931,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_dict_str__Any__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_memory_api_v1_memory_get: {
+        parameters: {
+            query?: {
+                project?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MemoryListResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_session_memory_api_v1_memory_delete: {
+        parameters: {
+            query?: {
+                project?: string;
+                session_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MemoryForgetResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_memory_api_v1_memory__memory_id__delete: {
+        parameters: {
+            query?: {
+                project?: string;
+            };
+            header?: never;
+            path: {
+                memory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MemoryForgetResponse_"];
                 };
             };
             /** @description Validation Error */

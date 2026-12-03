@@ -56,6 +56,8 @@ from devprompt_ai.domain.agent.stop_reason import StopReason, snapshot_stop_reas
 from devprompt_ai.domain.clarify.preferences import (
     AnswerKind,
     signals_from_answers,
+    signals_from_payload,
+    summarize_preferences,
 )
 from devprompt_ai.domain.context import (
     ContextBudget,
@@ -116,7 +118,9 @@ from devprompt_ai.domain.hooks.builtin import DetectorHook, FactsSummaryHook, su
 from devprompt_ai.domain.hooks.pipeline import HookPipeline
 from devprompt_ai.domain.hooks.types import HookContext
 from devprompt_ai.domain.mcp.models import McpServerConfig
+from devprompt_ai.domain.memory.banks import project_bank
 from devprompt_ai.domain.memory.notes import normalize_key
+from devprompt_ai.domain.memory.recall_guard import RecallGuard
 from devprompt_ai.domain.model.registry import infer_cache_kind
 from devprompt_ai.domain.model.tuning import resolve_effort
 from devprompt_ai.domain.model_catalog import (
@@ -138,6 +142,7 @@ from devprompt_ai.domain.models import (
     FactResult,
     FlowSession,
     Page,
+    ProjectNote,
     ProjectNoteStore,
     SessionStore,
     SessionSummary,
@@ -276,6 +281,7 @@ _OBS_SETTING_KEYS: dict[str, str] = {
 2026-11-12：三模块各自独立启停。持久化进 app_settings 表（与流程段同表），
 由 config 的本地设置源在重启后读回；运行期则同步到 ``ObsModules`` 即时生效。
 """
+
 
 def _session_locale(session: FlowSession) -> Locale:
     """会话语言（2026-11-06）：创建会话时由 Accept-Language 写入，历史轮沿用当轮值。"""
@@ -462,6 +468,8 @@ class ForgeService:
         #: 历史经验库（2026-11-22 Reflection）；None 时不召回也不写回
         #: 记忆端口（2026-11-30）：None = memory_disabled，记忆相关旁路全部跳过
         self._memory = memory
+        #: 召回环防护（2026-12-03）：注入过的片段不得被 dreaming 当新记忆写回
+        self._recall_guard = RecallGuard()
         #: dreaming 后台任务集合：持引用防 GC，退出时统一取消
         self._background: set[asyncio.Task[Any]] = set()
         #: 模型目录快照缓存（同步读取入口）；装配时由 PG 全量灌入，写入时同步更新
@@ -548,6 +556,8 @@ class ForgeService:
 
     def _catalog_store(self) -> PgModelCatalogStore:
         """目录快照的 PG 存储；池恒存在（SQLite 已退场）。"""
+        if self._pool is None:
+            raise StateError("存储未就绪，暂时无法读取模型目录", code=9001)
         return PgModelCatalogStore(self._pool)
 
     async def read_model_catalog(
@@ -946,6 +956,7 @@ class ForgeService:
             session.data["rounds"] = int(session.data.get("rounds", 0)) + 1
             # 偏好采集必须在 _reprobe 覆盖 unknowns 之前完成。
             self._capture_answer_signals(session, answers)
+            await self._persist_preferences(session)
             await hop(session, FlowState.CONFIRMING, self._sessions)
             return await self._reprobe(session, progress=progress)
         except Exception:
@@ -2481,6 +2492,48 @@ class ForgeService:
             emit("skill.budget_truncated", kept=len(kept))
         return render_skills(kept)
 
+    async def _persist_preferences(self, session: FlowSession) -> None:
+        """偏好落记忆（2026-12-03）：项目桶存细节、全局桶只存回答风格。
+
+        只在汇总结果变化时写；未达阈值时 summarize 返回空 bits，不产生噪音。
+        """
+        if self._notes is None:
+            return
+        raw = session.data.get("clarification_signals") or []
+        summary = summarize_preferences(signals_from_payload(raw))
+        bits = {
+            "project": "；".join(summary.project_bits),
+            "global": "；".join(summary.global_bits),
+        }
+        if not any(bits.values()) or session.data.get("preference_snapshot") == bits:
+            return
+        session.data["preference_snapshot"] = bits
+        root = str(session.data.get("project_root", ""))
+        try:
+            # 项目细节带选项名/路径，只能在项目桶；全局桶只放可跨项目复用的风格。
+            if bits["project"] and root:
+                await self._notes.upsert(
+                    ProjectNote(
+                        project_root=root,
+                        kind="preference",
+                        key="clarify",
+                        value=bits["project"][:400],
+                        confidence=0.8,
+                    )
+                )
+            if bits["global"]:
+                await self._notes.upsert(
+                    ProjectNote(
+                        project_root="",
+                        kind="preference",
+                        key="style",
+                        value=bits["global"][:400],
+                        confidence=0.8,
+                    )
+                )
+        except Exception:  # noqa: BLE001 - 记忆写入不阻断反问流程
+            logger.warning("memory.preference_failed", exc_info=True)
+
     def _capture_answer_signals(self, session: FlowSession, answers: dict[str, str]) -> None:
         """采集回答偏好信号（2026-11-23）：规则统计，零 I/O。"""
         round_index = int(session.data.get("rounds", 0) or 0)
@@ -2588,8 +2641,8 @@ class ForgeService:
                 )
                 for key, value in dict(item.get("headers") or {}).items()
             }
-            config = McpServerConfig(
-                **{
+            config = McpServerConfig.model_validate(
+                {
                     **item,
                     "id": sid,
                     "env": env,
@@ -2660,9 +2713,7 @@ class ForgeService:
         if meta is not None:
             allowed.update(meta.reasoning_efforts)
         try:
-            items, _ = self._catalog_cache.get(
-                self._catalog_key(provider, base_url), ([], None)
-            )
+            items, _ = self._catalog_cache.get(self._catalog_key(provider, base_url), ([], None))
         except Exception:  # noqa: BLE001 - 校验辅助失败按「未知」处理，不阻断保存
             items = []
         wanted = model_id.strip().lower()
@@ -3601,6 +3652,10 @@ class ForgeService:
             notes = [note.render() for note in found]
             # 供六维状态感知的「熟悉度」维度读取（shadow 观测，不影响行为）
             session.data["notes_hit"] = len(notes)
+            # 全局桶的回答风格跨项目复用，单独一块追加，不计入项目熟悉度
+            notes.extend(note.render() for note in await self._notes.recall_style())
+            # 登记注入片段：dreaming 写回前据此丢弃回声
+            self._recall_guard.remember_injected(notes)
         # 消息级压缩（2026-11-19）：在用户边界对工具/取证文本做内容级折叠。
         # 只替换 content 字符串，不动数组结构——恢复时无需对齐索引。
         facts_summary_raw = str(session.data.get("facts_summary", "") or "")
@@ -4054,6 +4109,33 @@ class ForgeService:
         """记忆端口；None 表示 memory_disabled（MCP 工具与 dreaming 据此降级）。"""
         return self._memory
 
+    async def list_memories(self, project_root: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        """项目记忆列表（管理界面用）；记忆未启用时返回空表而不是报错。"""
+        if self._memory is None:
+            return []
+        hits = await self._memory.alist(project_bank(project_root), limit=limit)
+        return [
+            {
+                "memory_id": hit.memory_id,
+                "text": hit.text,
+                "tags": list(hit.tags),
+                "score": hit.score,
+            }
+            for hit in hits
+        ]
+
+    async def forget_memory(self, project_root: str, memory_id: str) -> bool:
+        """标记单条记忆失效（可逆）；未启用或失败返回 False。"""
+        if self._memory is None:
+            return False
+        return bool(await self._memory.ainvalidate(project_bank(project_root), memory_id))
+
+    async def forget_session_memory(self, project_root: str, session_id: str) -> int:
+        """按来源会话批量失效，返回条数；未启用返回 0。"""
+        if self._memory is None or not session_id.strip():
+            return 0
+        return int(await self._memory.aforget(project_bank(project_root), session_id=session_id))
+
     @property
     def pool(self) -> Any | None:
         """PostgreSQL 连接池；运行时层据此装配事件/运行/干预存储。"""
@@ -4089,6 +4171,10 @@ class ForgeService:
                 for key in ("target", "conclusion", "decision", "reply")
                 if summary.get(key)
             )
+        # 召回环防护：注入过大模型的片段不再作为新记忆素材
+        texts = [text for text in texts if text.strip() and not self._recall_guard.is_echo(text)]
+        if not texts:
+            return
         try:
             report = await DreamingEngine(self._memory).run(
                 project_bank(str(session.data.get("project_root", ""))),

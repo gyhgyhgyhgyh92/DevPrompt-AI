@@ -199,6 +199,26 @@ class TestRecordFromSession:
         assert memory.retained == []
 
 
+class TestRecallStyle:
+    async def test_reads_global_bank_and_skips_other_tags(self) -> None:
+        from devprompt_ai.domain.memory.banks import GLOBAL_BANK
+
+        memory = FakeMemoryPort()
+        memory.entries[GLOBAL_BANK] = [
+            MemoryHit(
+                memory_id="g1",
+                text="回答风格：常自由输入",
+                tags=("note", "kind:preference", "key:style"),
+            ),
+            MemoryHit(memory_id="g2", text="闲聊", tags=("chat",)),
+        ]
+
+        found = await _notes(memory).recall_style()
+
+        assert [note.value for note in found] == ["回答风格：常自由输入"]
+        assert (found[0].kind, found[0].project_root) == ("preference", "")
+
+
 async def test_archive_stale_is_engine_owned() -> None:
     """巩固/失效交给记忆引擎；适配器保留方法只为协议兼容。"""
     assert await _notes(FakeMemoryPort()).archive_stale(_ROOT) == 0

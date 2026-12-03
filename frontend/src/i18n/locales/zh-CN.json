@@ -136,7 +136,8 @@
     "generate_conservative": "直接生成（保守版）",
     "answered_prefix": "已澄清：",
     "adopt_guess": "采用推断",
-    "best_guess": "当前最佳推断：{{guess}}"
+    "best_guess": "当前最佳推断：{{guess}}",
+    "guardrail_banner": "软护栏触发：已澄清 {{count}} 项，请裁决继续追问或直接生成"
   },
   "model": {
     "thinking_mode": "思考模式",
@@ -250,6 +251,7 @@
     "delete_failed": "删除失败",
     "copied": "已复制",
     "copy_failed": "复制失败",
+    "new_session": "新建会话",
     "loading": "正在加载…",
     "load_more": "加载更多会话",
     "aria_rename": "重命名会话",
@@ -354,12 +356,26 @@
       "cleared": "已清除本地数据",
       "numeric_required": "护栏参数必须是数字"
     },
+    "memory": {
+      "title": "记忆",
+      "desc": "查看已沉淀的长期记忆；删除只标记失效，不物理清除。留空项目路径时读取全局桶。",
+      "project": "项目路径",
+      "project_placeholder": "例如 D:/repo（留空读全局记忆）",
+      "project_hint": "按项目根目录隔离：不同项目的记忆互不可见",
+      "refresh": "刷新",
+      "empty": "没有可展示的记忆",
+      "delete": "失效该记忆",
+      "deleted": "已失效该记忆",
+      "delete_failed": "失效失败，请稍后重试",
+      "load_failed": "记忆读取失败"
+    },
     "tab": {
       "model-service": "模型服务",
       "appearance": "通用外观",
       "observability": "可观测性",
       "security": "流程与安全",
       "extensions": "扩展",
+      "memory": "记忆",
       "about": "关于与更新"
     },
     "about": {
@@ -399,6 +415,7 @@
     },
     "api_mode": "API 形态",
     "api_mode_only": "{{mode}}（该供应商仅支持这一种形态）",
+    "api_mode_default": "默认（{{mode}}）",
     "extensions": {
       "title": "扩展",
       "desc": "接入本地技能与外部 MCP Server；技能正文按本轮需求匹配后注入，MCP 工具调用前需你确认。",

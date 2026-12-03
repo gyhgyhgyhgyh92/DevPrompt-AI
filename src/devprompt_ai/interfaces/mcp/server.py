@@ -113,6 +113,17 @@ def build_server(service_factory: ServiceFactory | None = None) -> MCPServer:
             return "未找到该记忆，或记忆服务暂不可用。"
         return f"{hit.memory_id}\n{hit.text}"
 
+    @server.tool(
+        name="memory_forget",
+        description="把一条长期记忆标记为失效（可逆）；memory_id 取自 memory_search 的返回值。",
+    )
+    async def memory_forget(memory_id: str, project_root: str = "") -> str:
+        svc = await _service()
+        if svc.memory is None:
+            return "记忆服务未启用（memory_disabled）"
+        ok = await svc.forget_memory(project_root, memory_id)
+        return "已失效该记忆。" if ok else "未找到该记忆，或记忆服务暂不可用。"
+
     return server
 
 

@@ -61,7 +61,7 @@ class Pg0Process:
             return external
 
         if self._pg is None:
-            from pg0 import Pg0
+            from pg0 import Pg0, Pg0Error
 
             self._pg = Pg0(
                 name=self._cfg.name,
@@ -70,7 +70,19 @@ class Pg0Process:
                 password=self._cfg.password,
                 database=self._cfg.database,
             )
-            info = self._pg.start()
+            try:
+                info = self._pg.start()
+            except Pg0Error as exc:
+                # Windows 下 pg0.exe 把 "already running" 写到 stdout，包装层读不到
+                # stderr 只抛出通用 Pg0Error，所以统一用 info() 判定：实例在跑就复用。
+                # 场景：Ctrl+C 被强杀时 atexit 不执行，同名实例留在后台。
+                try:
+                    uri = self._pg.uri
+                except Exception:  # noqa: BLE001 - info 解析失败时保留原始错误
+                    uri = None
+                if not uri:
+                    raise exc
+                return str(uri)
             return str(info.uri)
         return str(self._pg.uri)
 

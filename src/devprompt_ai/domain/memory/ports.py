@@ -88,3 +88,11 @@ class MemoryPort(Protocol):
     async def aforget(self, bank: str, *, session_id: str = "") -> int:
         """按来源会话删除记忆，返回删除条数。"""
         ...
+
+    async def alist(self, bank: str, *, limit: int = 50, offset: int = 0) -> list[MemoryHit]:
+        """按写入顺序列出有效记忆；供管理界面展示。"""
+        ...
+
+    async def ainvalidate(self, bank: str, memory_id: str) -> bool:
+        """把一条记忆标记为失效（可逆，不物理删除）。"""
+        ...

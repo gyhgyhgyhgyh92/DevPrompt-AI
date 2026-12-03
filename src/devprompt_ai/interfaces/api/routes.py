@@ -34,6 +34,9 @@ from devprompt_ai.interfaces.api.schemas import (
     HistoryItemPayload,
     HistoryUpdateRequest,
     McpServerUpdate,
+    MemoryForgetResponse,
+    MemoryItemPayload,
+    MemoryListResponse,
     ModelCatalogRefreshRequest,
     ModelCatalogResponse,
     OptimizeRequest,
@@ -817,3 +820,41 @@ async def get_project_scan(request: Request, project: str) -> ApiResponse[ScanRe
         # 猜「路径不存在」，真实原因被掩盖（2026-10-20 实测）
         return ApiResponse(code=exc.code, message=str(exc), request_id=request_id)
     return _ok(ScanResponse(**stats), request_id)
+
+
+@router.get("/memory")
+async def get_memory(
+    request: Request,
+    project: str = "",
+    limit: int = Query(50, ge=1, le=200),
+) -> ApiResponse[MemoryListResponse]:
+    """项目记忆列表（管理界面）：按写入顺序返回，失效项已剔除。"""
+    request_id = _request_id(request)
+    svc = await get_service()
+    items = await svc.list_memories(project, limit=limit)
+    return _ok(
+        MemoryListResponse(items=[MemoryItemPayload(**item) for item in items], total=len(items)),
+        request_id,
+    )
+
+
+@router.delete("/memory/{memory_id}")
+async def delete_memory(
+    request: Request, memory_id: str, project: str = ""
+) -> ApiResponse[MemoryForgetResponse]:
+    """标记一条记忆失效（可逆，不物理删除）。"""
+    request_id = _request_id(request)
+    svc = await get_service()
+    deleted = 1 if await svc.forget_memory(project, memory_id) else 0
+    return _ok(MemoryForgetResponse(deleted=deleted), request_id)
+
+
+@router.delete("/memory")
+async def delete_session_memory(
+    request: Request, project: str = "", session_id: str = ""
+) -> ApiResponse[MemoryForgetResponse]:
+    """按来源会话批量失效记忆（枚举 document_id，分页有上限）。"""
+    request_id = _request_id(request)
+    svc = await get_service()
+    deleted = await svc.forget_session_memory(project, session_id)
+    return _ok(MemoryForgetResponse(deleted=deleted), request_id)

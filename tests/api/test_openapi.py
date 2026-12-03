@@ -36,18 +36,20 @@ def test_openapi_covers_all_operations() -> None:
     2026-11-12 可观测性拆分为 Trace / Metrics / Replay 三模块（BREAKING：旧
     `GET /sessions/{id}/observability` 下线，新增 10 条独立路径）：**33 路径 / 36 操作**。
     2026-11-15 删除会话级模型热切换（`POST /sessions/{id}/model`）：**32 路径 / 35 操作**。
+    2026-12-04 记忆管理端点新增 `/api/v1/memory`（GET+DELETE）与
+    `/api/v1/memory/{memory_id}`（DELETE）：**37 路径 / 41 操作**。
     """
     doc = create_app().openapi()
     paths: dict[str, Any] = doc["paths"]
     # 2026-11-19：新增 POST /runs/{run_id}/resume 与 GET /obs/logs/events → 34 条路径。
     # 2026-11-21：新增 POST /settings/mcp/test（连接测试）→ 35 条路径。
-    assert len(paths) == 35
+    assert len(paths) == 37
     assert all(p.startswith("/api/v1/") for p in paths)
     operations = sum(
         len([m for m in ops if m in {"get", "put", "post", "patch", "delete"}])
         for ops in paths.values()
     )
-    assert operations == 38  # 2026-11-21：新增 MCP 连接测试端点
+    assert operations == 41  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE
     assert "get" in paths["/api/v1/obs/trace/sessions/{session_id}/traces"]
     assert "get" in paths["/api/v1/obs/trace/sessions/{session_id}/events"]
     assert "get" in paths["/api/v1/obs/trace/traces/{trace_id}"]
@@ -62,6 +64,9 @@ def test_openapi_covers_all_operations() -> None:
     assert "get" in paths["/api/v1/artifacts/{artifact_id}"]
     # 2026-11-15 删除会话级模型热切换：端点必须从契约中消失
     assert "/api/v1/sessions/{session_id}/model" not in paths
+    # 2026-12-04 记忆管理：项目记忆列表/按会话失效 + 单条遗忘
+    assert {"get", "delete"} <= set(paths["/api/v1/memory"])
+    assert "delete" in paths["/api/v1/memory/{memory_id}"]
     assert "post" in paths["/api/v1/runs"]
     assert "get" in paths["/api/v1/sessions/{session_id}/stream"]
     assert "post" in paths["/api/v1/interventions/{request_id}/answer"]
@@ -149,13 +154,14 @@ class TestContextWindowTierContract:
         2026-11-07 多端运行时协议新增 5 个操作后为 21 路径 / 24 操作（BREAKING）；
         2026-11-08 工具输出治理新增 `GET /artifacts/{id}`、F10 新增 `POST /sessions/{id}/model`
         后为 **23 路径 / 26 操作**；2026-11-12 可观测性三模块拆分（旧端点下线 + 10 条新路径）
-        后为 **33 路径 / 36 操作**；2026-11-15 删会话级模型热度切换后为 **32 路径 / 35 操作**。
+        后为 **33 路径 / 36 操作**；2026-11-15 删会话级模型热度切换后为 **32 路径 / 35 操作**；
+        2026-12-04 新增记忆管理端点后为 **37 路径 / 41 操作**。
         """
         doc = create_app().openapi()
         # 2026-11-19：新增 resume / obs logs 两条路径 → 34 条。
-        assert len(doc["paths"]) == 35
+        assert len(doc["paths"]) == 37
         operations = sum(
             len([k for k in v if k in {"get", "post", "put", "patch", "delete"}])
             for v in doc["paths"].values()
         )
-        assert operations == 38  # 2026-11-21：新增 MCP 连接测试端点
+        assert operations == 41  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE

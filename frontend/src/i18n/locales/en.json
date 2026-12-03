@@ -136,7 +136,8 @@
     "generate_conservative": "Generate now (conservative)",
     "answered_prefix": "Clarified:",
     "adopt_guess": "Use guess",
-    "best_guess": "Current best guess: {{guess}}"
+    "best_guess": "Current best guess: {{guess}}",
+    "guardrail_banner": "Soft guardrail: {{count}} item(s) clarified; choose whether to keep asking or generate directly"
   },
   "model": {
     "thinking_mode": "Thinking mode",
@@ -250,6 +251,7 @@
     "delete_failed": "Delete failed",
     "copied": "Copied",
     "copy_failed": "Copy failed",
+    "new_session": "New session",
     "loading": "Loading…",
     "load_more": "Load more sessions",
     "aria_rename": "Rename session",
@@ -354,12 +356,26 @@
       "cleared": "Local data cleared",
       "numeric_required": "Guard parameters must be numbers"
     },
+    "memory": {
+      "title": "Memory",
+      "desc": "Review long-term memories; deleting only marks them invalid, nothing is erased physically. Leave the project path empty to read the global bank.",
+      "project": "Project path",
+      "project_placeholder": "e.g. D:/repo (empty reads global memory)",
+      "project_hint": "Isolated per project root: memories of different projects never mix",
+      "refresh": "Refresh",
+      "empty": "No memories to show",
+      "delete": "Invalidate this memory",
+      "deleted": "Memory invalidated",
+      "delete_failed": "Invalidation failed, please retry",
+      "load_failed": "Failed to load memories"
+    },
     "tab": {
       "model-service": "Model service",
       "appearance": "Appearance",
       "observability": "Observability",
       "security": "Flow & security",
       "extensions": "Extensions",
+      "memory": "Memory",
       "about": "About & updates"
     },
     "about": {
@@ -399,6 +415,7 @@
     },
     "api_mode": "API mode",
     "api_mode_only": "{{mode}} (this provider only supports this mode)",
+    "api_mode_default": "Default ({{mode}})",
     "extensions": {
       "title": "Extensions",
       "desc": "Connect local skills and external MCP servers. Skill text is injected only when it matches; MCP tool calls require your approval.",

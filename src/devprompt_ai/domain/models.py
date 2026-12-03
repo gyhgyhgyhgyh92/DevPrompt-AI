@@ -188,6 +188,10 @@ class ProjectNoteStore(Protocol):
         """按 confidence × 衰减 × key 匹配度排序取前 N，并回写命中计数。"""
         ...
 
+    async def recall_style(self, *, limit: int = 2, max_tokens: int = 200) -> list[ProjectNote]:
+        """全局桶里的回答风格（跨项目复用，与项目记忆分两次召回）。"""
+        ...
+
     async def archive_stale(
         self, project_root: str, *, max_age_days: int = 180, max_rows: int = 500
     ) -> int:

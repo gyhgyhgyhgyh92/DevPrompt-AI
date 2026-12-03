@@ -71,7 +71,7 @@ def test_server_registers_tools_and_delegates_to_service() -> None:
         return [tool.name for tool in tools], result
 
     names, result = asyncio.run(_go())
-    assert set(names) == {"optimize_prompt", "memory_search", "memory_get"}
+    assert set(names) == {"optimize_prompt", "memory_search", "memory_get", "memory_forget"}
     assert calls == [("/proj", "改按钮颜色")]
     assert "方案" in str(result)
 

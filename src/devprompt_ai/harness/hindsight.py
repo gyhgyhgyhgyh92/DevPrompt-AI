@@ -123,10 +123,11 @@ class HindsightMemory:
             return False
         try:
             await self._ensure_bank(bank)
+            document = session_document_id(candidate.session_id)
             response = await self._client.aretain(
                 bank,
                 candidate.text,
-                document_id=session_document_id(candidate.session_id),
+                document_id=document,
                 metadata={
                     "origin": candidate.origin.value,
                     "session_kind": candidate.session_kind.value,
@@ -134,7 +135,9 @@ class HindsightMemory:
                     "turn_index": str(candidate.turn_index),
                 },
                 tags=[*candidate.tags, *tags],
-                update_mode="append",
+                # append 是「按 document 读改写」；无 document 的写入必须省略，
+                # 否则服务端 400（update_mode='append' requires a document_id）。
+                update_mode="append" if document else None,
                 retain_async=True,
                 operation_id=self._operation_id(bank, candidate),
             )
@@ -169,6 +172,44 @@ class HindsightMemory:
             text=text,
             tags=tuple(getattr(item, "tags", None) or ()),
         )
+
+    async def alist(self, bank: str, *, limit: int = 50, offset: int = 0) -> list[MemoryHit]:
+        if self._cooling_down():
+            return []
+        try:
+            page = await self._client.alist_memories(bank, limit=limit, offset=offset)
+        except Exception as exc:  # noqa: BLE001 - 旁路：列不出就当日志不可读
+            self._degrade("list", exc)
+            return []
+
+        hits: list[MemoryHit] = []
+        for item in page.items or ():
+            text = (getattr(item, "text", "") or "").strip()
+            # observation 是引擎从事实派生的观察项，不可失效（服务端 400），管理界面不展示
+            if not text or getattr(item, "state", "") == "invalidated":
+                continue
+            if getattr(item, "fact_type", "") == "observation":
+                continue
+            hits.append(
+                MemoryHit(
+                    memory_id=str(getattr(item, "id", "")),
+                    text=text,
+                    tags=tuple(getattr(item, "tags", None) or ()),
+                )
+            )
+        return hits
+
+    async def ainvalidate(self, bank: str, memory_id: str) -> bool:
+        if not memory_id.strip() or self._cooling_down():
+            return False
+        try:
+            await self._client.memory.update_memory(
+                bank, memory_id, UpdateMemoryRequest(state="invalidated", reason="user")
+            )
+        except Exception as exc:  # noqa: BLE001 - 旁路：删不掉只告警
+            self._degrade("invalidate", exc)
+            return False
+        return True
 
     async def aforget(self, bank: str, *, session_id: str = "") -> int:
         document = session_document_id(session_id)

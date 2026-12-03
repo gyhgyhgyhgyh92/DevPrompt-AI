@@ -15,15 +15,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from devprompt_ai.domain.memory.banks import project_bank
+from devprompt_ai.domain.memory.banks import GLOBAL_BANK, project_bank
 from devprompt_ai.domain.memory.notes import normalize_key
-from devprompt_ai.domain.memory.ports import MemoryCandidate, MemoryPort, Origin, SessionKind
+from devprompt_ai.domain.memory.ports import (
+    MemoryCandidate,
+    MemoryHit,
+    MemoryPort,
+    Origin,
+    SessionKind,
+)
 from devprompt_ai.domain.models import ProjectNote
 
 #: 标记「这是项目记忆」的标签；召回时据此与普通对话记忆区分。
 NOTE_TAG = "note"
 #: 无 target 的轮次用它做检索词：让「项目级决策」也有机会被召回。
 _FALLBACK_QUERY = "项目约定、技术选型与已定决策"
+#: 全局桶只存回答风格，检索词固定；跨项目复用。
+_STYLE_QUERY = "回答风格偏好"
 
 
 def _tag(prefix: str, value: str) -> str:
@@ -99,6 +107,15 @@ class MemoryProjectNotes:
             target_key or _FALLBACK_QUERY,
             max_tokens=self._max_tokens,
         )
+        return self._to_notes(project_root, hits, limit)
+
+    async def recall_style(self, *, limit: int = 2, max_tokens: int = 200) -> list[ProjectNote]:
+        """全局桶的回答风格（跨项目复用）；与项目记忆分两次召回，互不挤占。"""
+        hits = await self._memory.arecall(GLOBAL_BANK, _STYLE_QUERY, max_tokens=max_tokens)
+        return self._to_notes("", hits, limit)
+
+    @staticmethod
+    def _to_notes(project_root: str, hits: list[MemoryHit], limit: int) -> list[ProjectNote]:
         notes: list[ProjectNote] = []
         for hit in hits:
             if NOTE_TAG not in hit.tags:

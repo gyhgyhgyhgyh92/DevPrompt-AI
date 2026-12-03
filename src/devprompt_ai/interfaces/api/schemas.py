@@ -729,6 +729,28 @@ class ArtifactResponse(BaseModel):
     content: str
 
 
+class MemoryItemPayload(BaseModel):
+    """一条长期记忆（管理界面展示 + 定点删除用）。"""
+
+    memory_id: str
+    text: str
+    tags: list[str] = Field(default_factory=list)
+    score: float = 0.0
+
+
+class MemoryListResponse(BaseModel):
+    """GET /memory 数据体：该项目桶下的记忆。"""
+
+    items: list[MemoryItemPayload] = Field(default_factory=list)
+    total: int = 0
+
+
+class MemoryForgetResponse(BaseModel):
+    """DELETE /memory 数据体：实际失效的条数（0 = 未命中或记忆未启用）。"""
+
+    deleted: int = 0
+
+
 class ApiResponse(BaseModel, Generic[DataT]):
     """统一响应信封：code=0 成功；非 0 为架构文档 §3.3 错误码。"""
 
