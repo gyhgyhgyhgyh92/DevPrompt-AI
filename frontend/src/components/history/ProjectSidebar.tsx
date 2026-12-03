@@ -334,7 +334,7 @@ export function ProjectSidebar({ onCollapse, onSelect }: ProjectSidebarProps) {
       </div>
 
       <button type="button" className={s('project-sidebar__new')} onClick={handleNewSession}>
-        <Plus size={14} strokeWidth={1.5} aria-hidden="true" /> 新建会话
+        <Plus size={14} strokeWidth={1.5} aria-hidden="true" /> {t('history.new_session')}
       </button>
 
       <div className={s('project-sidebar__list')}>

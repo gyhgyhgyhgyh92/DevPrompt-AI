@@ -72,7 +72,7 @@ export function FollowupForm({
     <div>
       {status === 'guardrail' ? (
         <div className={s('guardrail-banner')}>
-          <p>软护栏触发：已澄清 {cleared.length} 项，请裁决继续追问或直接生成</p>
+          <p>{t('clarify.guardrail_banner', { count: cleared.length })}</p>
           <button
             type="button"
             className={s('button button--ghost')}

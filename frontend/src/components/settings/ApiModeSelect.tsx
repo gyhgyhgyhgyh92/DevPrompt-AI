@@ -54,7 +54,7 @@ export function ApiModeSelect({
     <div className={s('model-api-mode')}>
       <div className={s('settings-field')}>
         <label className={s('settings-label')} htmlFor={selectId}>
-          API 形态
+          {t('settings.api_mode')}
         </label>
         <select
           id={selectId}
@@ -63,7 +63,7 @@ export function ApiModeSelect({
           disabled={disabled}
           onChange={(event) => onModeChange(event.currentTarget.value)}
         >
-          <option value="">默认（{defaultMode}）</option>
+          <option value="">{t('settings.api_mode_default', { mode: defaultMode })}</option>
           {list.map((mode) => (
             <option key={mode} value={mode}>
               {mode}
