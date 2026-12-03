@@ -169,7 +169,7 @@ class PgRunStore:
             " WHERE run_id = $1 AND status IN ('aborted', 'error')",
             run_id,
         )
-        return status.endswith(" 1")
+        return bool(status.endswith(" 1"))
 
     async def mark_orphans_aborted(self, older_than_minutes: int = 30) -> int:
         """启动自愈：把崩溃遗留的活跃 run 置 aborted。

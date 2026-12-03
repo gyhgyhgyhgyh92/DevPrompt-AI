@@ -18,9 +18,7 @@ class _FakeMemory:
     async def arecall(self, bank: str, query: str, *, max_tokens: int = 1200) -> list[MemoryHit]:
         return []
 
-    async def aretain(
-        self, bank: str, candidate: Any, *, tags: tuple[str, ...] = ()
-    ) -> bool:
+    async def aretain(self, bank: str, candidate: Any, *, tags: tuple[str, ...] = ()) -> bool:
         self.retained.append((bank, candidate, tags))
         return True
 

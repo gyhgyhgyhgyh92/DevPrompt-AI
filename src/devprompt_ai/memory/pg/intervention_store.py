@@ -92,7 +92,7 @@ class PgInterventionStore:
             answer,
             request_id,
         )
-        return status.endswith(" 1")
+        return bool(status.endswith(" 1"))
 
     async def get(self, request_id: str) -> Intervention | None:
         row = await self._pool.fetchrow(

@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import pytest
@@ -70,7 +69,7 @@ class TestClassify:
         assert classify_llm_failure(TimeoutError("x")) == ("timeout", 5011)
 
     def test_asyncio_timeout_detected_by_type(self) -> None:
-        assert classify_llm_failure(asyncio.TimeoutError()) == ("timeout", 5011)
+        assert classify_llm_failure(TimeoutError()) == ("timeout", 5011)
 
     def test_quota_wins_over_rate_limit(self) -> None:
         """「余额不足」常与 429 同时出现，额度判断须优先。"""

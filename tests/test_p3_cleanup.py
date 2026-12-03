@@ -25,9 +25,7 @@ class _FakeMemory:
         self.retained: list[tuple[str, MemoryCandidate, tuple[str, ...]]] = []
         self.hits: list[MemoryHit] = []
 
-    async def arecall(
-        self, bank: str, query: str, *, max_tokens: int = 1200
-    ) -> list[MemoryHit]:
+    async def arecall(self, bank: str, query: str, *, max_tokens: int = 1200) -> list[MemoryHit]:
         return self.hits
 
     async def aretain(

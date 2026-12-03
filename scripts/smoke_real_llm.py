@@ -27,7 +27,6 @@ import logging
 import sys
 import tempfile
 import time
-from pathlib import Path
 
 from devprompt_ai.config import AppConfig
 from devprompt_ai.service import build_default

@@ -91,9 +91,12 @@ async def test_migrates_rows_to_pg_and_renames_old_db(pg_pool, tmp_path: Path) -
         assert int(rows or 0) == count
 
     # 内容可读：JSON 原样进 jsonb，0/1 转 BOOLEAN。
-    assert await pg_pool.fetchval(
-        "SELECT payload->>'sentence' FROM forge_sessions WHERE session_id = 's-old'"
-    ) == "旧句"
+    assert (
+        await pg_pool.fetchval(
+            "SELECT payload->>'sentence' FROM forge_sessions WHERE session_id = 's-old'"
+        )
+        == "旧句"
+    )
     assert await pg_pool.fetchval("SELECT status FROM runs WHERE run_id = 'old-run'") == "done"
     assert await pg_pool.fetchval("SELECT enabled FROM skills WHERE skill_id = 'sk-1'") is True
 

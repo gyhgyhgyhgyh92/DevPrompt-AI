@@ -250,9 +250,7 @@ def _render(report: dict[str, Any]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="六维感知与断言声明率统计")
-    parser.add_argument(
-        "--dsn", default="", help="PostgreSQL DSN；空则读 DEVPROMPT_DATABASE_URL"
-    )
+    parser.add_argument("--dsn", default="", help="PostgreSQL DSN；空则读 DEVPROMPT_DATABASE_URL")
     parser.add_argument("--user-id", default="local", help="会话归属用户")
     parser.add_argument("--limit", type=int, default=200, help="扫描的最近会话数")
     parser.add_argument("--out", default="", help="报告输出路径（.md）；空则只打印")

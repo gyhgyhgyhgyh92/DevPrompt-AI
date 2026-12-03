@@ -33,17 +33,16 @@ import httpx
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+
 def _require_dsn() -> str:
     """脚本必须显式给出测试库；不自动起 pg0，避免误连用户日常库。"""
     dsn = os.environ.get("DEVPROMPT_DATABASE_URL", "").strip()
     if not dsn:
-        raise SystemExit(
-            "obs_e2e 需要 DEVPROMPT_DATABASE_URL 指向一个可写且可清空的 PostgreSQL 库"
-        )
+        raise SystemExit("obs_e2e 需要 DEVPROMPT_DATABASE_URL 指向一个可写且可清空的 PostgreSQL 库")
     return dsn
 
 
-async def _with_pool(fn):  # type: ignore[no-untyped-def]
+async def _with_pool(fn: Any) -> Any:
     import asyncpg
 
     from devprompt_ai.memory.pg.schema import init_schema

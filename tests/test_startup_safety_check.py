@@ -78,9 +78,7 @@ async def test_bad_json_row_is_quarantined_and_reset(pg_pool) -> None:  # type: 
 
     assert report.action == ACTION_QUARANTINED
     assert report.quarantined >= 1
-    rows = await pg_pool.fetch(
-        "SELECT table_name, row_json, reason FROM forge_quarantine"
-    )
+    rows = await pg_pool.fetch("SELECT table_name, row_json, reason FROM forge_quarantine")
     assert any(row["table_name"] == "forge_turns" for row in rows)
     assert all(row["reason"] == "row_unreadable" for row in rows)
     # MUST-19：报告与隔离记录都不得带出读不出的原始内容，只记 turn_id/列名。
@@ -106,9 +104,10 @@ async def test_orphan_turn_and_session_are_aborted(pg_pool) -> None:  # type: ig
 
     report = await run_startup_safety_check(pg_pool)
 
-    assert await pg_pool.fetchval(
-        "SELECT state FROM forge_turns WHERE turn_id = 't-orphan'"
-    ) == "ABORTED"
+    assert (
+        await pg_pool.fetchval("SELECT state FROM forge_turns WHERE turn_id = 't-orphan'")
+        == "ABORTED"
+    )
     state, version = await pg_pool.fetchrow(
         "SELECT state, version FROM forge_sessions WHERE session_id = 's-orphan'"
     )
@@ -131,17 +130,19 @@ async def test_abort_orphans_after_lock_takeover_ignores_age(pg_pool) -> None:  
     aborted = await abort_orphans_after_lock_takeover(pg_pool)
 
     assert aborted >= 1
-    assert await pg_pool.fetchval(
-        "SELECT state FROM forge_turns WHERE turn_id = 't-fresh'"
-    ) == "ABORTED"
-    assert await pg_pool.fetchval(
-        "SELECT state FROM forge_sessions WHERE session_id = 's-fresh'"
-    ) == "ABORTED"
+    assert (
+        await pg_pool.fetchval("SELECT state FROM forge_turns WHERE turn_id = 't-fresh'")
+        == "ABORTED"
+    )
+    assert (
+        await pg_pool.fetchval("SELECT state FROM forge_sessions WHERE session_id = 's-fresh'")
+        == "ABORTED"
+    )
 
 
 async def test_amcheck_unavailable_does_not_block(
-    pg_pool, monkeypatch: pytest.MonkeyPatch
-) -> None:  # type: ignore[no-untyped-def]
+    pg_pool: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def _unavailable(_pool: Any) -> tuple[list[str], list[str]]:
         return [], ["amcheck_unavailable:RuntimeError"]
 
@@ -175,7 +176,7 @@ class _BrokenPool:
 
 
 async def test_broken_pool_returns_report_without_raising() -> None:
-    report = await run_startup_safety_check(_BrokenPool())  # type: ignore[arg-type]
+    report = await run_startup_safety_check(_BrokenPool())
 
     assert isinstance(report, StartupRepairReport)
     assert report.action != ACTION_OK

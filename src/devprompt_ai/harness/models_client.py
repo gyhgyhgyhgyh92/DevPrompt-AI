@@ -140,13 +140,13 @@ class OpenAIModelsFetcher:
         try:
             response = await client.models.list()
         except (
+            TimeoutError,
             AuthenticationError,
             RateLimitError,
             NotFoundError,
             APITimeoutError,
             APIConnectionError,
             APIStatusError,
-            asyncio.TimeoutError,
         ) as exc:
             # 子类必须在 APIStatusError 之前列出（否则细分原因会被父类吞掉）；
             # 具体归类由 _describe 的 isinstance 顺序决定。

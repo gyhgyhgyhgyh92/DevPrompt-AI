@@ -198,9 +198,9 @@ class HindsightProcess:
         if self._cfg.llm_base_url:
             env["HINDSIGHT_API_LLM_BASE_URL"] = self._cfg.llm_base_url
         if site_dir:
-            env["PYTHONPATH"] = os.pathsep.join(
-                [site_dir, env.get("PYTHONPATH", "")]
-            ).strip(os.pathsep)
+            env["PYTHONPATH"] = os.pathsep.join([site_dir, env.get("PYTHONPATH", "")]).strip(
+                os.pathsep
+            )
         env.update(_embeddings_env())
         if self._cfg.hf_endpoint:
             env.setdefault("HF_ENDPOINT", self._cfg.hf_endpoint)

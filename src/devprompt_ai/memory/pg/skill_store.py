@@ -91,7 +91,7 @@ class PgSkillStore:
 
     async def delete(self, skill_id: str) -> bool:
         status = await self._pool.execute("DELETE FROM skills WHERE skill_id = $1", skill_id)
-        return status.endswith(" 1")
+        return bool(status.endswith(" 1"))
 
     async def get(self, skill_id: str) -> dict[str, Any] | None:
         row = await self._pool.fetchrow(

@@ -213,7 +213,10 @@ async def test_routing_stats_recorded_per_attempt(
     monkeypatch.setattr(llm_mod, "load_candidates", lambda: [])
 
     async def fake_run(
-        agent: object, payload: object, timeout: float, **_kw: object  # noqa: ASYNC109
+        agent: object,
+        payload: object,
+        timeout: float,
+        **_kw: object,  # noqa: ASYNC109
     ) -> object:
         class _R:
             final_output = '{"value": "ok"}'

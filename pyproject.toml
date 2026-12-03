@@ -77,10 +77,18 @@ src = ["src", "tests"]
 # ruff 0.16 起默认格式化 Markdown 内嵌 Python 代码块，会改写范围外文档（AGENTS.md、架构文档等），
 # 显式排除以保持文档原样并保证 format --check 稳定绿灯（偏差说明见阶段二实施记录）；
 # eval/ 为召回率实测的语料 fixture（mock 仓库样例代码），属数据而非项目代码，同样排除
-extend-exclude = ["*.md", "eval"]
+extend-exclude = ["*.md", "eval", "hd_esrgan.py", "hd_upscale.py"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "ASYNC"]
+ignore = [
+    # 显式 timeout 参数是端口契约的一部分（便于测试注入与逐层传递）；
+    # 改成 asyncio.timeout 会改变调用语义，属重构而非清理。
+    "ASYNC109",
+    # FlowState 等既有 str+Enum 依赖 str() 返回 "FlowState.X" 的序列化语义；
+    # 迁移 StrEnum 会改变该行为，需单独评估，不在本轮门禁清理范围。
+    "UP042",
+]
 
 [tool.mypy]
 python_version = "3.11"
@@ -99,6 +107,11 @@ ignore_missing_imports = true
 module = ["google.*", "anthropic.*"]
 ignore_missing_imports = true
 
+# asyncpg 未随包发布 py.typed / stubs；类型信息由运行时提供，mypy 只需跳过模块分析。
+[[tool.mypy.overrides]]
+module = ["asyncpg.*"]
+ignore_missing_imports = true
+
 # 测试与脚本：大量用 SimpleNamespace / mock 构造对象来驱动被测路径，
 # 并大量携带仅为压制历史告警的 type: ignore。这些码在测试语境下没有判定价值，
 # 关掉它们让门禁聚焦真实契约；生产代码 src/ 仍是全量 strict，不受影响。
@@ -107,6 +120,8 @@ ignore_missing_imports = true
 module = [
     "conftest",
     "helpers",
+    "api.*",
+    "api.*.*",
     "e2e.*",
     "e2e.*.*",
     "harness.*",
@@ -117,6 +132,8 @@ module = [
     "domain.*.*",
     "memory.*",
     "memory.*.*",
+    "runtime.*",
+    "runtime.*.*",
     "obs_e2e",
     "probe_llm_output_shape",
     "smoke_real_llm",

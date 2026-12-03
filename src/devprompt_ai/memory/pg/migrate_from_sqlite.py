@@ -216,8 +216,7 @@ async def _copy_table(conn: sqlite3.Connection, pool: asyncpg.Pool, table: str) 
         return 0
     placeholders = ", ".join(f"${index}" for index in range(1, len(columns) + 1))
     sql = (
-        f'INSERT INTO "{table}" ({_quote(columns)}) VALUES ({placeholders})'
-        " ON CONFLICT DO NOTHING"
+        f'INSERT INTO "{table}" ({_quote(columns)}) VALUES ({placeholders}) ON CONFLICT DO NOTHING'
     )
     copied = 0
     for row in rows:

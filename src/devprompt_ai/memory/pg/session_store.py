@@ -109,7 +109,7 @@ class PgSessionStore:
         status = await self._pool.execute(
             "DELETE FROM forge_sessions WHERE session_id = $1", session_id
         )
-        return status.endswith(" 1")
+        return bool(status.endswith(" 1"))
 
     async def delete_by_project(self, user_id: str, project_root: str) -> int:
         """项目级批量删除：先走表达式索引精确匹配，未命中再全表归一化比对。

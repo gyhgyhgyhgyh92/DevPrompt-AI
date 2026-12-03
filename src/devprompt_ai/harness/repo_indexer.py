@@ -75,9 +75,7 @@ async def index_project(
     return indexed, failed
 
 
-async def impact_for(
-    index: Any, root: str, path: str, *, max_hops: int = 3
-) -> dict[str, int]:
+async def impact_for(index: Any, root: str, path: str, *, max_hops: int = 3) -> dict[str, int]:
     """查询某文件的反向依赖（谁会被它波及）。"""
     from typing import cast
 

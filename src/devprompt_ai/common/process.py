@@ -191,7 +191,7 @@ async def run_command_stream(
 
     try:
         await asyncio.wait_for(_pump_stdout(), timeout=timeout)
-    except (TimeoutError, asyncio.TimeoutError):
+    except TimeoutError:
         proc.kill()
         await proc.wait()  # 僵尸进程清理（MUST-13）
         stderr_task.cancel()
