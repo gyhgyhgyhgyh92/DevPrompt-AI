@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Features
+
+* **memory:** Hindsight 双层记忆、记忆管理面板与 MCP 记忆工具（search/get/forget）
+* **storage:** PostgreSQL/pg0 单库承载业务表与记忆引擎，SQLite 退场
+* **context:** 消息级压缩、Query 结构化改写、断点恢复与 Trace token/model 维度
+
+### Bug Fixes
+
+* **contract:** 同步 memory 端点 OpenAPI 与前端生成契约
+* **quality:** 清理 Ruff/mypy 基线，修复 service 类型与前端格式
+* **docs:** 收口单套 B 输出口径与历史计划台账
+
 ## [0.4.0](https://github.com/gyhgyhgyhgyh92/DevPrompt-AI/compare/v0.3.0...v0.4.0) (2026-11-29)
 
 
