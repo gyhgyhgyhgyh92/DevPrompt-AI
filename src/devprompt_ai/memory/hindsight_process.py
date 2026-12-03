@@ -14,9 +14,11 @@ sidecar 只负责拉起与关停。
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -109,6 +111,59 @@ def _embeddings_env() -> dict[str, str]:
     return {}
 
 
+def _spawn_kwargs() -> dict[str, Any]:
+    """启动参数：Windows 不弹窗；POSIX 独立进程组，便于整树回收。"""
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {"start_new_session": True}
+
+
+def _terminate_tree(proc: subprocess.Popen[bytes], timeout_s: float = 5.0) -> None:
+    """终止整棵进程树（2026-12-01）。
+
+    uvicorn/嵌入运行时会在子进程里再拉起 worker（实测强杀父进程后会留下孤儿），
+    只 ``terminate()`` 直接子进程不够。Windows 用 ``taskkill /T /F``（必须在父进程
+    仍存活时执行，否则子孙被重新挂到父级、/T 找不到）；POSIX 用进程组信号。
+    """
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            capture_output=True,
+            check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )  # 输出按字节丢弃：中文 Windows 是 GBK，按 UTF-8 解码会炸读取线程
+        try:
+            proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=timeout_s)
+        return
+    # Windows 类型存根没有进程组 API；该分支仅在 POSIX 执行
+    posix: Any = os
+    try:
+        own_session = posix.getsid(proc.pid) == proc.pid
+    except ProcessLookupError:
+        return
+    if own_session:
+        posix.killpg(posix.getpgid(proc.pid), signal.SIGTERM)
+    else:
+        # 非独立会话（调用方未用 start_new_session）：只杀直接子进程，绝不碰同组他人
+        proc.terminate()
+    try:
+        proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        if own_session:
+            # Windows stub 里没有 SIGKILL；该分支只在 POSIX 执行
+            force = getattr(signal, "SIGKILL", signal.SIGTERM)
+            with contextlib.suppress(ProcessLookupError):
+                posix.killpg(posix.getpgid(proc.pid), force)
+        else:
+            proc.kill()
+        proc.wait(timeout=timeout_s)
+
+
 class HindsightProcess:
     """持有子进程句柄；``start()`` 返回 base_url，失败返回 None。"""
 
@@ -155,7 +210,6 @@ class HindsightProcess:
         self._log = open(  # noqa: SIM115 - 句柄要活到子进程退出
             os.path.join(self._cfg.data_dir, "hindsight.log"), "ab"
         )
-        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         try:
             self._proc = subprocess.Popen(
                 [*command, "--host", "127.0.0.1", "--port", str(port)],
@@ -163,7 +217,7 @@ class HindsightProcess:
                 env=env,
                 stdout=self._log,
                 stderr=subprocess.STDOUT,
-                creationflags=flags,
+                **_spawn_kwargs(),
             )
         except OSError:
             self._close_log()
@@ -196,13 +250,8 @@ class HindsightProcess:
     def stop(self) -> None:
         proc = self._proc
         self._proc = None
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
+        if proc is not None:
+            _terminate_tree(proc)
         self._close_log()
 
     def _close_log(self) -> None:
