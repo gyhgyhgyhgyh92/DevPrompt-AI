@@ -15,13 +15,32 @@ from devprompt_ai.domain.models import FactResult
 
 
 def validate_ranking(out: RankComponentsOutput, candidate_count: int) -> None:
-    """排序输出必须恰好覆盖全部候选（少排/多排均属格式非法）。"""
-    if len(out.order) != candidate_count:
+    """校验排序索引，并把缺失候选按原始顺序补齐。
+
+    2026-12-04：模型常只返回前 K 个候选（实测 8/50、17/50）。旧实现把这种
+    合法但不完整的结果判为格式非法，重试两次仍失败。现在保留模型给出的前后
+    关系，把未出现的索引按 0..n-1 的原始顺序追加，既满足完整排列约束，也不
+    改写模型已选出的前排顺序。
+    """
+    order = list(out.order)
+    if not order:
+        raise GenerationError("排序输出为空", code=4003)
+    if any(index < 0 or index >= candidate_count for index in order):
         raise GenerationError(
-            "排序输出数量与候选数不符",
+            "排序输出包含越界索引",
             code=4003,
-            context={"expected": candidate_count, "got": len(out.order)},
+            context={"candidate_count": candidate_count, "order": order},
         )
+    if len(set(order)) != len(order):
+        raise GenerationError(
+            "排序输出包含重复索引",
+            code=4003,
+            context={"candidate_count": candidate_count, "order": order},
+        )
+    if len(order) < candidate_count:
+        seen = set(order)
+        order.extend(index for index in range(candidate_count) if index not in seen)
+        out.order = order
 
 
 def validate_variant(draft: VariantDraft) -> None:

@@ -1,7 +1,7 @@
 """F-201 决策层接口：三类能力 + 统一输出结构（形态无关，MUST-12）。
 
 输出用 pydantic 模型（openai-agents output_type 要求），校验规则内聚：
-排序必须是 0..n-1 的排列、置信度 ∈ [0,1]、Score ∈ [0,4]。
+排序索引唯一且非负（允许部分覆盖，缺失项由 validate_ranking 补齐）、置信度 ∈ [0,1]。
 """
 
 from __future__ import annotations
@@ -15,16 +15,24 @@ from devprompt_ai.domain.models import Candidate, FactResult
 
 
 class RankComponentsOutput(BaseModel):
-    """组件排序输出：order 为候选索引（按最优在前），confidence ∈ [0,1]。"""
+    """组件排序输出：order 为候选索引（按最优在前），confidence ∈ [0,1]。
+
+    order 允许只覆盖前 K 个候选（模型常见行为）；这里只校验非空、唯一、非负，
+    候选范围与缺失项补齐由 ``validate_ranking`` 按真实候选数完成。
+    """
 
     order: list[int]
     confidence: float = Field(ge=0.0, le=1.0)
 
     @field_validator("order")
     @classmethod
-    def _order_must_be_permutation(cls, v: list[int]) -> list[int]:
-        if sorted(v) != list(range(len(v))):
-            raise ValueError(f"order 必须是 0..n-1 的排列，实际 {v}")
+    def _order_must_be_unique_non_negative(cls, v: list[int]) -> list[int]:
+        if not v:
+            raise ValueError("order 不能为空")
+        if any(index < 0 for index in v):
+            raise ValueError(f"order 不能包含负索引，实际 {v}")
+        if len(set(v)) != len(v):
+            raise ValueError(f"order 不能包含重复索引，实际 {v}")
         return v
 
 

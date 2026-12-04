@@ -46,7 +46,7 @@ async def test_rank_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
     assert out.order == [1, 0]
 
 
-async def test_rank_count_mismatch_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_rank_partial_order_is_padded(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_llm(
         cfg: AppConfig,
         output_type: type[RankComponentsOutput],
@@ -56,7 +56,48 @@ async def test_rank_count_mismatch_raises(monkeypatch: pytest.MonkeyPatch) -> No
         timeout: float = 10.0,
         **_kwargs: object,
     ) -> RankComponentsOutput:
-        return RankComponentsOutput(order=[0], confidence=0.8)  # 少排一个
+        return RankComponentsOutput(order=[0], confidence=0.8)  # 只排 1 个
+
+    monkeypatch.setattr(fb, "chat_structured", fake_llm)
+    out = await LLMFallbackDecider(_cfg()).rank_components("改按钮", _cands())
+    assert out.order == [0, 1]  # 缺失的 1 按原始顺序追加
+
+
+async def test_rank_partial_order_keeps_prefix_and_appends_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cands = [
+        Candidate(name=f"S{i}", path=f"f{i}.ts", line=1, score=1.0, source="symbol")
+        for i in range(5)
+    ]
+
+    async def fake_llm(
+        cfg: AppConfig,
+        output_type: type[RankComponentsOutput],
+        system: str,
+        user: str,
+        *,
+        timeout: float = 10.0,
+        **_kwargs: object,
+    ) -> RankComponentsOutput:
+        return RankComponentsOutput(order=[3, 1], confidence=0.8)
+
+    monkeypatch.setattr(fb, "chat_structured", fake_llm)
+    out = await LLMFallbackDecider(_cfg()).rank_components("改按钮", cands)
+    assert out.order == [3, 1, 0, 2, 4]  # 保留前排，缺失项按原序补齐
+
+
+async def test_rank_out_of_range_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_llm(
+        cfg: AppConfig,
+        output_type: type[RankComponentsOutput],
+        system: str,
+        user: str,
+        *,
+        timeout: float = 10.0,
+        **_kwargs: object,
+    ) -> RankComponentsOutput:
+        return RankComponentsOutput(order=[0, 3], confidence=0.8)  # 候选只有 2 个
 
     monkeypatch.setattr(fb, "chat_structured", fake_llm)
     with pytest.raises(GenerationError):

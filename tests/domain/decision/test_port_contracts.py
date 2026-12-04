@@ -17,14 +17,20 @@ def test_rank_output_accepts_permutation() -> None:
     assert out.order[0] == 2
 
 
-def test_rank_output_rejects_non_permutation() -> None:
+def test_rank_output_rejects_duplicate_indices() -> None:
     with pytest.raises(ValidationError):
         RankComponentsOutput(order=[0, 0, 1], confidence=0.9)  # 重复索引
 
 
-def test_rank_output_rejects_out_of_range() -> None:
+def test_rank_output_accepts_partial_order() -> None:
+    # 范围由 validate_ranking 按候选数校验；模型层允许部分覆盖（2026-12-04）
+    out = RankComponentsOutput(order=[0, 3], confidence=0.9)
+    assert out.order == [0, 3]
+
+
+def test_rank_output_rejects_empty_order() -> None:
     with pytest.raises(ValidationError):
-        RankComponentsOutput(order=[0, 3], confidence=0.9)  # 越界
+        RankComponentsOutput(order=[], confidence=0.9)
 
 
 def test_confidence_must_be_0_to_1() -> None:
