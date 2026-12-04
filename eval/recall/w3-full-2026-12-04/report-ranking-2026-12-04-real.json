@@ -1,0 +1,1763 @@
+{
+  "date": "2026-12-04",
+  "mode": "real",
+  "metric_source": "LLM 排序准确率",
+  "gate_applied": true,
+  "limit": null,
+  "total_cases": 100,
+  "total_hits": 65,
+  "accuracy": 0.65,
+  "passed": false,
+  "repos": [
+    {
+      "id": "click",
+      "symbol_total": 2470,
+      "small": false,
+      "hits": 14,
+      "cases": 20,
+      "accuracy": 0.7,
+      "details": [
+        {
+          "id": "click-01",
+          "sentence": "click 的 echo 输出 json 时不要转义中文",
+          "expected": "echo@src/click/utils.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "echo@src/click/utils.py",
+          "top5": [
+            "echo@src/click/__init__.py",
+            "echo@src/click/utils.py",
+            "_echo@src/click/testing.py",
+            "output@src/click/testing.py",
+            "echo@tests/test_utils/test_prompt.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-02",
+          "sentence": "超长文件名显示时中间截断加省略号",
+          "expected": "format_filename@src/click/utils.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 10,
+          "order0": "format_filename@src/click/utils.py",
+          "top5": [
+            "test_filename_formatting@tests/test_utils/test_format_filename.py",
+            "display_cmd@examples/imagepipe/imagepipe.py",
+            "copy_filename@examples/imagepipe/imagepipe.py",
+            "format_filename@src/click/__init__.py",
+            "format_filename@src/click/utils.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-03",
+          "sentence": "CliRunner 混合 stdout stderr 的捕获顺序不稳定",
+          "expected": "CliRunner@src/click/testing.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "CliRunner@src/click/testing.py",
+          "top5": [
+            "stderr@src/click/testing.py",
+            "stdout@src/click/testing.py",
+            "runner@tests/conftest.py",
+            "CliRunner@src/click/testing.py",
+            "cli_stderr@tests/test_testing.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-04",
+          "sentence": "命令装饰器支持从 yaml 读默认参数",
+          "expected": "command@src/click/decorators.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "command@src/click/decorators.py",
+          "top5": [
+            "test_params_argument@tests/test_command_decorators.py",
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-05",
+          "sentence": "给 option 装饰器暴露 show_default 的开关",
+          "expected": "option@src/click/decorators.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "option@src/click/decorators.py",
+          "top5": [
+            "option@src/click/decorators.py",
+            "decorator@src/click/decorators.py",
+            "decorator@src/click/decorators.py",
+            "decorator@src/click/decorators.py",
+            "decorator@src/click/decorators.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-06",
+          "sentence": "必选位置参数缺失时的报错提示更友好",
+          "expected": "argument@src/click/decorators.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Argument@src/click/core.py",
+          "top5": [
+            "Argument@src/click/__init__.py",
+            "argument@src/click/__init__.py",
+            "Argument@src/click/core.py",
+            "argument@src/click/decorators.py",
+            "_Argument@src/click/parser.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-07",
+          "sentence": "group 装饰器嵌套子命令时 help 输出分组标题",
+          "expected": "group@src/click/decorators.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "group@src/click/decorators.py",
+          "top5": [
+            "group@src/click/decorators.py",
+            "group@src/click/decorators.py",
+            "group@src/click/decorators.py",
+            "group@src/click/decorators.py",
+            "group@src/click/decorators.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-08",
+          "sentence": "version_option 直接读 pyproject.toml 的版本号",
+          "expected": "version_option@src/click/decorators.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "version_option@src/click/decorators.py",
+          "top5": [
+            "Option@src/click/__init__.py",
+            "option@src/click/__init__.py",
+            "Option@src/click/core.py",
+            "option@src/click/decorators.py",
+            "version@docs/conf.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-09",
+          "sentence": "password_option 输入的密码不要回显",
+          "expected": "password_option@src/click/decorators.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "password_option@src/click/decorators.py",
+          "top5": [
+            "Option@src/click/__init__.py",
+            "option@src/click/__init__.py",
+            "Option@src/click/core.py",
+            "option@src/click/decorators.py",
+            "_Option@src/click/parser.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-10",
+          "sentence": "确认提示的默认值高亮显示大写 Y",
+          "expected": "confirm@src/click/termui.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "confirm@src/click/termui.py",
+          "top5": [
+            "confirm@src/click/__init__.py",
+            "DEFAULT@src/click/core.py",
+            "confirm@src/click/termui.py",
+            "test_false_show_default_cause_no_default_display_in_prompt@tests/test_termui.py",
+            "lookup_default@tests/test_defaults.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-11",
+          "sentence": "prompt 的默认值用灰色显示",
+          "expected": "prompt@src/click/termui.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "_build_prompt@src/click/termui.py",
+          "top5": [
+            "test_false_show_default_cause_no_default_display_in_prompt@tests/test_termui.py",
+            "test_prompt_cast_default@tests/test_utils/test_prompt.py",
+            "test_prompt_default_validated_by_type@tests/test_utils/test_prompt.py",
+            "test_prompt_default_round_trips_through_type@tests/test_utils/test_prompt.py",
+            "prompt@src/click/__init__.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-12",
+          "sentence": "progressbar 结束后残留的进度条要清掉",
+          "expected": "progressbar@src/click/termui.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 32,
+          "order0": "render_progress@src/click/_termui_impl.py",
+          "top5": [
+            "progress@examples/termui/termui.py",
+            "progressbar@src/click/__init__.py",
+            "ProgressBar@src/click/_termui_impl.py",
+            "progressbar@src/click/termui.py",
+            "progressbar@src/click/termui.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-13",
+          "sentence": "输出的文字颜色在不支持 ANSI 的终端自动降级",
+          "expected": "style@src/click/termui.py",
+          "hit": false,
+          "expected_in_candidates": false,
+          "candidate_count": 50,
+          "order0": "should_strip_ansi@src/click/_compat.py",
+          "top5": [
+            "Color@tests/test_options.py",
+            "output@src/click/testing.py",
+            "output@tests/test_basic.py",
+            "output@tests/test_basic.py",
+            "_ansi_colors@src/click/termui.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-14",
+          "sentence": "secho 同时传 fg 和 nl 时输出顺序不对",
+          "expected": "secho@src/click/termui.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 12,
+          "order0": "secho@src/click/termui.py",
+          "top5": [
+            "secho@src/click/__init__.py",
+            "secho@src/click/termui.py",
+            "output@src/click/testing.py",
+            "output@tests/test_basic.py",
+            "output@tests/test_basic.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-15",
+          "sentence": "getchar 在 Windows 下也要响应 Ctrl+C",
+          "expected": "getchar@src/click/termui.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 21,
+          "order0": "getchar@src/click/_termui_impl.py",
+          "top5": [
+            "c@tests/test_chain.py",
+            "getchar@src/click/__init__.py",
+            "getchar@src/click/_termui_impl.py",
+            "getchar@src/click/_termui_impl.py",
+            "getchar@src/click/termui.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-16",
+          "sentence": "echo_via_pager 内容不足一屏时直接打印不走分页",
+          "expected": "echo_via_pager@src/click/termui.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "echo_via_pager@src/click/termui.py",
+          "top5": [
+            "EchoViaPagerTest@tests/test_utils/test_echo_via_pager.py",
+            "test_echo_via_pager@tests/test_utils/test_echo_via_pager.py",
+            "test_echo_via_pager_yields_before_exception@tests/test_utils/test_echo_via_pager.py",
+            "test_stress_echo_via_pager_exception_cleanup@tests/test_utils/test_echo_via_pager.py",
+            "echo_via_pager@src/click/__init__.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-17",
+          "sentence": "自定义异常基类要带退出码和退出前的清理钩子",
+          "expected": "ClickException@src/click/exceptions.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "ClickException@src/click/exceptions.py",
+          "top5": [
+            "Exit@src/click/exceptions.py",
+            "exit@src/click/core.py",
+            "__exit__@src/click/_compat.py",
+            "__exit__@src/click/_termui_impl.py",
+            "__exit__@src/click/core.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-18",
+          "sentence": "用法错误时提示最接近的正确命令名",
+          "expected": "UsageError@src/click/exceptions.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "resolve_command@tests/test_commands.py",
+          "top5": [
+            "Command@src/click/__init__.py",
+            "command@src/click/__init__.py",
+            "Command@src/click/core.py",
+            "command@src/click/core.py",
+            "command@src/click/core.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-19",
+          "sentence": "Context 上下文对象支持跨命令共享自定义字段",
+          "expected": "Context@src/click/core.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Context@src/click/core.py",
+          "top5": [
+            "Command@src/click/__init__.py",
+            "Context@src/click/__init__.py",
+            "command@src/click/__init__.py",
+            "Command@src/click/core.py",
+            "Context@src/click/core.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "click-20",
+          "sentence": "选项的枚举取值支持大小写不敏感匹配",
+          "expected": "Choice@src/click/types.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 31,
+          "order0": "Choice@src/click/types.py",
+          "top5": [
+            "Choice@src/click/__init__.py",
+            "Choice@src/click/types.py",
+            "test_choice_argument_enum@tests/test_basic.py",
+            "test_choice_get_invalid_choice_message@tests/test_types/test_Choice.py",
+            "MyEnum@tests/test_basic.py"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "requests",
+      "symbol_total": 1301,
+      "small": false,
+      "hits": 12,
+      "cases": 20,
+      "accuracy": 0.6,
+      "details": [
+        {
+          "id": "requests-01",
+          "sentence": "Session 会话对象在 close 之后复用要给警告",
+          "expected": "Session@src/requests/sessions.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "close@src/requests/sessions.py",
+          "top5": [
+            "close@src/requests/sessions.py",
+            "Session@src/requests/sessions.py",
+            "session@src/requests/sessions.py",
+            "close@src/requests/adapters.py",
+            "close@src/requests/adapters.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-02",
+          "sentence": "requests.session() 建的会话支持 with 上下文管理器",
+          "expected": "session@src/requests/sessions.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Session@src/requests/sessions.py",
+          "top5": [
+            "test_session_hooks_are_used_with_no_request_hooks@tests/test_requests.py",
+            "Session@src/requests/sessions.py",
+            "request@src/requests/sessions.py",
+            "session@src/requests/sessions.py",
+            "Support@docs/community/support.rst"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-03",
+          "sentence": "mount 挂载适配器的前缀匹配支持通配符",
+          "expected": "mount@src/requests/sessions.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 21,
+          "order0": "mount@src/requests/sessions.py",
+          "top5": [
+            "Support@docs/community/support.rst",
+            "support@docs/community/support.rst",
+            "mount@src/requests/sessions.py",
+            "SupportsRead@src/requests/_types.py",
+            "SupportsItems@src/requests/_types.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-04",
+          "sentence": "get_adapter 按 url 前缀选适配器时支持正则",
+          "expected": "get_adapter@src/requests/sessions.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "get_adapter@src/requests/sessions.py",
+          "top5": [
+            "test_session_get_adapter_prefix_matching@tests/test_requests.py",
+            "test_session_get_adapter_prefix_matching_mixed_case@tests/test_requests.py",
+            "test_session_get_adapter_prefix_with_trailing_slash@tests/test_requests.py",
+            "test_session_get_adapter_prefix_without_trailing_slash@tests/test_requests.py",
+            "test_session_get_adapter_prefix_matching_is_case_insensitive@tests/test_requests.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-05",
+          "sentence": "HTTPAdapter 的连接池默认大小做成可配置",
+          "expected": "HTTPAdapter@src/requests/adapters.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "HTTPAdapter@src/requests/adapters.py",
+          "top5": [
+            "HTTPAdapter@src/requests/adapters.py",
+            "DEFAULT_POOL_TIMEOUT@src/requests/adapters.py",
+            "build_connection_pool_key_attributes@src/requests/adapters.py",
+            "HTTP persistent connection@docs/user/advanced.rst",
+            "test_urllib3_pool_connection_closed@tests/test_requests.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-06",
+          "sentence": "BaseAdapter 基类的 send 方法补上超时默认值",
+          "expected": "BaseAdapter@src/requests/adapters.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "send@src/requests/adapters.py",
+          "top5": [
+            "send@src/requests/adapters.py",
+            "send@src/requests/adapters.py",
+            "BaseAdapter@src/requests/adapters.py",
+            "DEFAULT_POOL_TIMEOUT@src/requests/adapters.py",
+            "send@src/requests/sessions.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-07",
+          "sentence": "requests.get 的 allow_redirects 默认改成 False",
+          "expected": "get@src/requests/api.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "get@src/requests/api.py",
+          "top5": [
+            "test_HTTP_302_ALLOW_REDIRECT_GET@tests/test_requests.py",
+            "get@src/requests/api.py",
+            "get@src/requests/cookies.py",
+            "get@src/requests/sessions.py",
+            "get@src/requests/structures.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-08",
+          "sentence": "requests.post 上传文件的 filename 中文编码有问题",
+          "expected": "post@src/requests/api.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "_encode_files@src/requests/models.py",
+          "top5": [
+            "post@src/requests/api.py",
+            "post@src/requests/sessions.py",
+            "request@src/requests/api.py",
+            "Request@src/requests/models.py",
+            "request@src/requests/sessions.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-09",
+          "sentence": "顶层的请求入口方法支持复用已有的预处理逻辑",
+          "expected": "request@src/requests/api.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "request@src/requests/api.py",
+          "top5": [
+            "Support@docs/community/support.rst",
+            "support@docs/community/support.rst",
+            "request@src/requests/api.py",
+            "Request@src/requests/models.py",
+            "request@src/requests/sessions.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-10",
+          "sentence": "Response 响应对象把 status_code 缓存成属性",
+          "expected": "Response@src/requests/models.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Response@src/requests/models.py",
+          "top5": [
+            "codes@src/requests/status_codes.py",
+            "_codes@src/requests/status_codes.py",
+            "Response Status Codes@docs/user/quickstart.rst",
+            "Response@src/requests/models.py",
+            "Status Code Lookup@docs/api.rst"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-11",
+          "sentence": "预处理请求对象重新 prepare 时 method 要还原",
+          "expected": "PreparedRequest@src/requests/models.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "prepare_method@src/requests/models.py",
+          "top5": [
+            "request@src/requests/api.py",
+            "Request@src/requests/models.py",
+            "prepare@src/requests/models.py",
+            "prepare@src/requests/models.py",
+            "request@src/requests/sessions.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-12",
+          "sentence": "状态码 4xx 5xx 时报错信息带上响应体摘要",
+          "expected": "raise_for_status@src/requests/models.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "raise_for_status@src/requests/models.py",
+          "top5": [
+            "Response@src/requests/models.py",
+            "Response Status Codes@docs/user/quickstart.rst",
+            "digest_response_handler@tests/test_lowlevel.py",
+            "digest_response_handler@tests/test_lowlevel.py",
+            "digest_failed_response_handler@tests/test_lowlevel.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-13",
+          "sentence": "iter_content 流式读取的 chunk_size 支持自动探测",
+          "expected": "iter_content@src/requests/models.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "iter_content@src/requests/models.py",
+          "top5": [
+            "ITER_CHUNK_SIZE@src/requests/models.py",
+            "CONTENT_CHUNK_SIZE@src/requests/models.py",
+            "Support@docs/community/support.rst",
+            "support@docs/community/support.rst",
+            "content@src/requests/models.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-14",
+          "sentence": "基本认证的用户名密码支持 unicode 字符",
+          "expected": "HTTPBasicAuth@src/requests/auth.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "_basic_auth_str@src/requests/auth.py",
+          "top5": [
+            "Support@docs/community/support.rst",
+            "support@docs/community/support.rst",
+            "HTTPBasicAuth@src/requests/auth.py",
+            "_basic_auth_str@src/requests/auth.py",
+            "USER@tests/test_utils.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-15",
+          "sentence": "摘要认证的 nonce 计数要改成线程安全",
+          "expected": "HTTPDigestAuth@src/requests/auth.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "HTTPDigestAuth@src/requests/auth.py",
+          "top5": [
+            "HTTPDigestAuth@src/requests/auth.py",
+            "digest_auth_algo@tests/test_requests.py",
+            "test_DIGEST_AUTH_RETURNS_COOKIE@tests/test_requests.py",
+            "test_DIGEST_AUTH_SETS_SESSION_COOKIES@tests/test_requests.py",
+            "AuthBase@src/requests/auth.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-16",
+          "sentence": "RequestsCookieJar 支持导出 Netscape 格式文件",
+          "expected": "RequestsCookieJar@src/requests/cookies.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "RequestsCookieJar@src/requests/cookies.py",
+          "top5": [
+            "RequestsCookieJar@src/requests/cookies.py",
+            "_CookieJarT@src/requests/cookies.py",
+            "_copy_cookie_jar@src/requests/cookies.py",
+            "extract_cookies_to_jar@src/requests/cookies.py",
+            "Support@docs/community/support.rst"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-17",
+          "sentence": "从字典构建 cookie jar 时透传 ignore_expires 参数",
+          "expected": "cookiejar_from_dict@src/requests/cookies.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "cookiejar_from_dict@src/requests/cookies.py",
+          "top5": [
+            "_CookieJarT@src/requests/cookies.py",
+            "_copy_cookie_jar@src/requests/cookies.py",
+            "RequestsCookieJar@src/requests/cookies.py",
+            "extract_cookies_to_jar@src/requests/cookies.py",
+            "Cookies@docs/api.rst"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-18",
+          "sentence": "大小写不敏感字典的 copy 保留原始插入顺序",
+          "expected": "CaseInsensitiveDict@src/requests/structures.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 28,
+          "order0": "copy@src/requests/structures.py",
+          "top5": [
+            "copy@src/requests/cookies.py",
+            "copy@src/requests/models.py",
+            "copy@src/requests/structures.py",
+            "get_dict@src/requests/cookies.py",
+            "test_copy@tests/test_requests.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-19",
+          "sentence": "网络异常时报错信息不要包含完整 url",
+          "expected": "RequestException@src/requests/exceptions.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "request_url@src/requests/adapters.py",
+          "top5": [
+            "__url__@src/requests/__version__.py",
+            "Exceptions@docs/api.rst",
+            "InvalidURL@src/requests/exceptions.py",
+            "URLRequired@src/requests/exceptions.py",
+            "InvalidProxyURL@src/requests/exceptions.py"
+          ],
+          "error": null
+        },
+        {
+          "id": "requests-20",
+          "sentence": "钩子分发改成逐个收集异常而不是中断",
+          "expected": "dispatch_hook@src/requests/hooks.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "dispatch_hook@src/requests/hooks.py",
+          "top5": [
+            "hook@tests/test_hooks.py",
+            "HOOKS@src/requests/hooks.py",
+            "dispatch_hook@src/requests/hooks.py",
+            "hook@tests/test_requests.py",
+            "hook@tests/test_requests.py"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "pinia",
+      "symbol_total": 2393,
+      "small": false,
+      "hits": 17,
+      "cases": 20,
+      "accuracy": 0.85,
+      "details": [
+        {
+          "id": "pinia-01",
+          "sentence": "defineStore 的 id 支持省略并从文件名推导",
+          "expected": "defineStore@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "defineStore@packages/pinia/src/store.ts",
+          "top5": [
+            "id@packages/pinia/src/store.ts",
+            "id@packages/pinia/test-dts/store.test-d.ts",
+            "id@packages/playground/src/stores/wholeStore.ts",
+            "$id@packages/pinia/src/store.ts",
+            "$id@packages/pinia/src/store.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-02",
+          "sentence": "createSetupStore 里补上 devtools 注册的时机",
+          "expected": "createSetupStore@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "createSetupStore@packages/pinia/src/store.ts",
+          "top5": [
+            "createSetupStore@packages/pinia/src/store.ts",
+            "setup@packages/pinia/__tests__/storeSetup.spec.ts",
+            "setupStore@packages/pinia/test-dts/storeSetup.test-d.ts",
+            "useSetupStore@packages/pinia/test-dts/storeSetup.test-d.ts",
+            "setupStore@packages/pinia/src/store.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-03",
+          "sentence": "$patch 传回调函数时支持异步分批修改",
+          "expected": "$patch@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 43,
+          "order0": "$patch@packages/pinia/src/store.ts",
+          "top5": [
+            "patch@packages/pinia/__tests__/subscriptions.spec.ts",
+            "$patch@packages/pinia/src/store.ts",
+            "$patch@packages/pinia/src/types.ts",
+            "$patch@packages/pinia/src/types.ts",
+            "subPatch@packages/pinia/src/hmr.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-04",
+          "sentence": "表单 store 支持一键重置回初始状态",
+          "expected": "$reset@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "$reset@packages/pinia/src/store.ts",
+          "top5": [
+            "state@packages/pinia/src/rootStore.ts",
+            "state@packages/pinia/src/store.ts",
+            "state@packages/pinia/src/store.ts",
+            "state@packages/pinia/src/store.ts",
+            "State@packages/playground/src/stores/wholeStore.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-05",
+          "sentence": "$dispose 之后访问 store 实例属性直接抛错",
+          "expected": "$dispose@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "$dispose@packages/pinia/src/store.ts",
+          "top5": [
+            "$dispose@packages/pinia/src/store.ts",
+            "newStoreProperty@packages/pinia/src/store.ts",
+            "property@packages/docs/.vitepress/config/en.ts",
+            "property@packages/docs/.vitepress/config/en.ts",
+            "property@packages/docs/.vitepress/config/en.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-06",
+          "sentence": "用 $onAction 订阅 action 拿到 after 回调",
+          "expected": "$onAction@packages/pinia/src/store.ts",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "$onAction@packages/pinia/src/types.ts",
+          "top5": [
+            "after@packages/pinia/src/types.ts",
+            "action@packages/pinia/src/store.ts",
+            "action@packages/pinia/src/store.ts",
+            "actions@packages/pinia/src/devtools/plugin.ts",
+            "actions@packages/pinia/src/store.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-07",
+          "sentence": "标记为跳过水合的字段在服务端渲染恢复时不覆盖",
+          "expected": "skipHydrate@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 17,
+          "order0": "skipHydrate@packages/pinia/src/store.ts",
+          "top5": [
+            "useWithSkipHydrateStore@packages/nuxt/playground/stores/with-skip-hydrate.ts",
+            "server@packages/nuxt/shims.d.ts",
+            "hydrate@packages/pinia/src/types.ts",
+            "skipHydrate@packages/pinia/src/store.ts",
+            "skipHydrateSymbol@packages/pinia/src/store.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-08",
+          "sentence": "storeToRefs 解构 getters 后失去响应式",
+          "expected": "storeToRefs@packages/pinia/src/storeToRefs.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "storeToRefs@packages/pinia/src/storeToRefs.ts",
+          "top5": [
+            "StoreToRefs@packages/pinia/src/storeToRefs.ts",
+            "storeToRefs@packages/pinia/src/storeToRefs.ts",
+            "refs@packages/pinia/__tests__/storeToRefs.spec.ts",
+            "refs@packages/pinia/__tests__/storeToRefs.spec.ts",
+            "refs@packages/pinia/src/storeToRefs.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-09",
+          "sentence": "创建根实例时支持传入自定义的 effectScope",
+          "expected": "createPinia@packages/pinia/src/createPinia.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 19,
+          "order0": "createPinia@packages/pinia/src/createPinia.ts",
+          "top5": [
+            "scope@packages/pinia/src/createPinia.ts",
+            "scope@packages/pinia/src/store.ts",
+            "createPinia@packages/pinia/src/createPinia.ts",
+            "createSpy@packages/testing/src/testing.ts",
+            "createSpy@packages/testing/src/testing.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-10",
+          "sentence": "disposePinia 要同时清理订阅和副作用作用域",
+          "expected": "disposePinia@packages/pinia/src/createPinia.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "disposePinia@packages/pinia/src/createPinia.ts",
+          "top5": [
+            "$dispose@packages/pinia/src/devtools/plugin.ts",
+            "$dispose@packages/pinia/src/store.ts",
+            "$dispose@packages/pinia/src/types.ts",
+            "disposePinia@packages/pinia/src/createPinia.ts",
+            "pinia@packages/pinia/__tests__/devtools.spec.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-11",
+          "sentence": "热更新替换 store 定义时保留未提交的 state",
+          "expected": "acceptHMRUpdate@packages/pinia/src/hmr.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "acceptHMRUpdate@packages/pinia/src/hmr.ts",
+          "top5": [
+            "state@packages/pinia/__tests__/hmr.spec.ts",
+            "state@packages/pinia/__tests__/hmr.spec.ts",
+            "state@packages/pinia/__tests__/hmr.spec.ts",
+            "state@packages/pinia/__tests__/hmr.spec.ts",
+            "state@packages/pinia/src/rootStore.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-12",
+          "sentence": "mapState 批量映射计算属性时支持传函数数组",
+          "expected": "mapState@packages/pinia/src/mapHelpers.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "mapState@packages/pinia/src/mapHelpers.ts",
+          "top5": [
+            "mapState@packages/pinia/src/mapHelpers.ts",
+            "_MapStateReturn@packages/pinia/src/mapHelpers.ts",
+            "mapWritableState@packages/pinia/src/mapHelpers.ts",
+            "_MapStateObjectReturn@packages/pinia/src/mapHelpers.ts",
+            "_MapWritableStateKeys@packages/pinia/src/mapHelpers.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-13",
+          "sentence": "选项式写法里把 actions 挂到 methods 上",
+          "expected": "mapActions@packages/pinia/src/mapHelpers.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "mapActions@packages/pinia/src/mapHelpers.ts",
+          "top5": [
+            "action@packages/pinia/src/store.ts",
+            "action@packages/pinia/src/store.ts",
+            "actions@packages/pinia/src/devtools/plugin.ts",
+            "actions@packages/pinia/src/store.ts",
+            "_Method@packages/pinia/src/types.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-14",
+          "sentence": "mapStores 返回的 key 自定义后缀不生效",
+          "expected": "mapStores@packages/pinia/src/mapHelpers.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "mapStores@packages/pinia/src/mapHelpers.ts",
+          "top5": [
+            "mapStoreSuffix@packages/pinia/src/mapHelpers.ts",
+            "setMapStoreSuffix@packages/pinia/src/mapHelpers.ts",
+            "storeKey@packages/pinia/src/mapHelpers.ts",
+            "mapStores@packages/pinia/src/mapHelpers.ts",
+            "_MapStateReturn@packages/pinia/src/mapHelpers.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-15",
+          "sentence": "mapWritableState 支持 v-model 直接双向绑定",
+          "expected": "mapWritableState@packages/pinia/src/mapHelpers.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "mapWritableState@packages/pinia/src/mapHelpers.ts",
+          "top5": [
+            "mapWritableState@packages/pinia/src/mapHelpers.ts",
+            "_MapWritableStateKeys@packages/pinia/src/mapHelpers.ts",
+            "_MapWritableStateReturn@packages/pinia/src/mapHelpers.ts",
+            "_MapWritableStateObjectReturn@packages/pinia/src/mapHelpers.ts",
+            "mapState@packages/pinia/src/mapHelpers.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-16",
+          "sentence": "批量映射 store 属性时统一命名后缀没生效",
+          "expected": "setMapStoreSuffix@packages/pinia/src/mapHelpers.ts",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "mapStoreSuffix@packages/pinia/src/mapHelpers.ts",
+          "top5": [
+            "mapStoreSuffix@packages/pinia/src/mapHelpers.ts",
+            "setMapStoreSuffix@packages/pinia/src/mapHelpers.ts",
+            "mapStores@packages/pinia/src/mapHelpers.ts",
+            "newStoreProperty@packages/pinia/src/store.ts",
+            "MapStoresCustomization@packages/pinia/src/mapHelpers.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-17",
+          "sentence": "setActivePinia 在应用卸载时还原成 undefined",
+          "expected": "setActivePinia@packages/pinia/src/rootStore.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "setActivePinia@packages/pinia/src/rootStore.ts",
+          "top5": [
+            "setActivePinia@packages/pinia/src/rootStore.ts",
+            "_SetActivePinia@packages/pinia/src/rootStore.ts",
+            "set@packages/pinia/test-dts/customizations.test-d.ts",
+            "undefined@packages/pinia/__tests__/ssr.spec.ts",
+            "activePinia@packages/pinia/src/rootStore.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-18",
+          "sentence": "在组件外获取当前实例时返回空并告警",
+          "expected": "getActivePinia@packages/pinia/src/rootStore.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "getActivePinia@packages/pinia/src/rootStore.ts",
+          "top5": [
+            "get@packages/pinia/test-dts/customizations.test-d.ts",
+            "get@packages/playground/src/main.ts",
+            "return@packages/pinia/__tests__/hmr.spec.ts",
+            "return@packages/pinia/__tests__/hmr.spec.ts",
+            "return@scripts/release.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-19",
+          "sentence": "piniaSymbol 作为 injection key 的注册逻辑",
+          "expected": "piniaSymbol@packages/pinia/src/rootStore.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "piniaSymbol@packages/pinia/src/rootStore.ts",
+          "top5": [
+            "piniaSymbol@packages/pinia/src/rootStore.ts",
+            "registerPiniaDevtools@packages/pinia/src/devtools/plugin.ts",
+            "key@packages/pinia/__tests__/mapHelpers.spec.ts",
+            "key@packages/pinia/src/devtools/actions.ts",
+            "key@packages/pinia/src/devtools/actions.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "pinia-20",
+          "sentence": "开发者工具插件的事件时间线补上 store 标识",
+          "expected": "devtoolsPlugin@packages/pinia/src/devtools/plugin.ts",
+          "hit": false,
+          "expected_in_candidates": false,
+          "candidate_count": 50,
+          "order0": "addStoreToDevtools@packages/pinia/src/devtools/plugin.ts",
+          "top5": [
+            "time@packages/pinia/src/devtools/plugin.ts",
+            "addStoreToDevtools@packages/pinia/src/devtools/plugin.ts",
+            "store@packages/pinia/__tests__/devtools.spec.ts",
+            "store@packages/pinia/__tests__/pinia/stores/cart.ts",
+            "store@packages/pinia/__tests__/pinia/stores/cart.ts"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "axios",
+      "symbol_total": 28297,
+      "small": false,
+      "hits": 11,
+      "cases": 20,
+      "accuracy": 0.55,
+      "details": [
+        {
+          "id": "axios-01",
+          "sentence": "Axios 实例上要暴露 getUri 方法",
+          "expected": "Axios@lib/core/Axios.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "getUri@lib/core/Axios.js",
+          "top5": [
+            "uri@tests/smoke/esm/tests/instance.smoke.test.js",
+            "get@tests/unit/axiosHeaders.test.js",
+            "get@tests/unit/core/AxiosError.test.js",
+            "axios@lib/axios.js",
+            "Axios@lib/core/Axios.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-02",
+          "sentence": "AxiosError 的 toJSON 输出带上 config 摘要",
+          "expected": "AxiosError@lib/core/AxiosError.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "toJSON@lib/core/AxiosError.js",
+          "top5": [
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-03",
+          "sentence": "AxiosHeaders 的 set 支持传对象批量设置",
+          "expected": "AxiosHeaders@lib/core/AxiosHeaders.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "set@lib/core/AxiosHeaders.js",
+          "top5": [
+            "set@lib/core/AxiosHeaders.js",
+            "set@tests/unit/axiosHeaders.test.js",
+            "setHeader@lib/core/AxiosHeaders.js",
+            "setHeaders@lib/core/AxiosHeaders.js",
+            "AxiosHeaders@lib/core/AxiosHeaders.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-04",
+          "sentence": "InterceptorManager 的 eject 之后 forEach 不应再遍历到",
+          "expected": "InterceptorManager@lib/core/InterceptorManager.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "eject@lib/core/InterceptorManager.js",
+          "top5": [
+            "eject@lib/core/InterceptorManager.js",
+            "manager@tests/unit/core/InterceptorManager.test.js",
+            "manager@tests/unit/core/InterceptorManager.test.js",
+            "manager@tests/unit/core/InterceptorManager.test.js",
+            "manager@tests/unit/core/InterceptorManager.test.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-05",
+          "sentence": "请求分发入口对缺失适配器的情况报错更明确",
+          "expected": "dispatchRequest@lib/core/dispatchRequest.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "dispatchRequest@lib/core/dispatchRequest.js",
+          "top5": [
+            "dispatchRequest@lib/core/dispatchRequest.js",
+            "dispatchXhrRequest@lib/adapters/xhr.js",
+            "dispatchHttpRequest@lib/adapters/http.js",
+            "request@tests/unit/core/dispatchRequest.test.js",
+            "request@tests/unit/core/dispatchRequest.test.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-06",
+          "sentence": "mergeConfig 对 headers 的合并策略按请求方法区分",
+          "expected": "mergeConfig@lib/core/mergeConfig.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "mergeConfig@lib/core/mergeConfig.js",
+          "top5": [
+            "mergeConfig@lib/core/mergeConfig.js",
+            "propertyOnRequestConfig@tests/unit/core/mergeConfig.test.js",
+            "setRequestHeader@tests/browser/headers.browser.test.js",
+            "setRequestHeader@tests/browser/requests.browser.test.js",
+            "merge@lib/utils.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-07",
+          "sentence": "响应状态校验的时机提前到收到响应头时",
+          "expected": "settle@lib/core/settle.js",
+          "hit": false,
+          "expected_in_candidates": false,
+          "candidate_count": 50,
+          "order0": "Response@lib/adapters/fetch.js",
+          "top5": [
+            "Response@tests/browser/fetchResponseErrors.browser.test.js",
+            "response@tests/unit/transformResponse.test.js",
+            "response@tests/unit/transformResponse.test.js",
+            "response@tests/unit/transformResponse.test.js",
+            "response@tests/unit/transformResponse.test.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-08",
+          "sentence": "buildFullPath 对已是绝对 url 的输入直接返回",
+          "expected": "buildFullPath@lib/core/buildFullPath.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "buildFullPath@lib/core/buildFullPath.js",
+          "top5": [
+            "buildFullPath@lib/core/buildFullPath.js",
+            "./unsafe/core/buildFullPath.js@package.json",
+            "buildURL@lib/helpers/buildURL.js",
+            "build@lib/helpers/toFormData.js",
+            "build@package.json"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-09",
+          "sentence": "transformData 依次应用转换器并收集异常",
+          "expected": "transformData@lib/core/transformData.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "transformData@lib/core/transformData.js",
+          "top5": [
+            "transform@lib/core/transformData.js",
+            "transformData@lib/core/transformData.js",
+            "_transform@lib/helpers/AxiosTransformStream.js",
+            "_transform@lib/helpers/ZlibHeaderTransformStream.js",
+            "__transform@lib/helpers/ZlibHeaderTransformStream.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-10",
+          "sentence": "dispatchXhrRequest 超时后要清理 ontimeout 监听",
+          "expected": "dispatchXhrRequest@lib/adapters/xhr.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "dispatchXhrRequest@lib/adapters/xhr.js",
+          "top5": [
+            "dispatchXhrRequest@lib/adapters/xhr.js",
+            "dispatchRequest@lib/core/dispatchRequest.js",
+            "ontimeout@lib/adapters/xhr.js",
+            "xhr@lib/adapters/adapters.js",
+            "RequestTimeout@lib/helpers/HttpStatusCode.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-11",
+          "sentence": "httpAdapter 支持 http2 会话复用",
+          "expected": "httpAdapter@lib/adapters/http.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "httpAdapter@lib/adapters/http.js",
+          "top5": [
+            "http@lib/adapters/http.js",
+            "https@lib/adapters/http.js",
+            "session@tests/unit/helpers/Http2Sessions.test.js",
+            "session@tests/unit/helpers/Http2Sessions.test.js",
+            "session@tests/unit/helpers/Http2Sessions.test.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-12",
+          "sentence": "getAdapter 对未知的 adapter 名给出候选提示",
+          "expected": "getAdapter@lib/adapters/adapters.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "getAdapter@lib/adapters/adapters.js",
+          "top5": [
+            "get@lib/adapters/adapters.js",
+            "get@tests/unit/adapters/directAgent.test.js",
+            "get@tests/unit/adapters/fetch.test.js",
+            "get@tests/unit/adapters/fetch.test.js",
+            "getAdapter@lib/adapters/adapters.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-13",
+          "sentence": "创建实例时合并默认配置是浅拷贝导致污染",
+          "expected": "createInstance@lib/axios.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "mergeConfig@lib/core/mergeConfig.js",
+          "top5": [
+            "mergeConfig@lib/core/mergeConfig.js",
+            "propertyOnDefaultConfig@tests/unit/core/mergeConfig.test.js",
+            "defaults@lib/defaults/index.js",
+            "defaults@tests/unit/core/paramsMerge.test.js",
+            "merge@lib/utils.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-14",
+          "sentence": "formToJSON 支持嵌套的表单字段名",
+          "expected": "formToJSON@lib/axios.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "formDataToJSON@lib/helpers/formDataToJSON.js",
+          "top5": [
+            "formDataToJSON@lib/helpers/formDataToJSON.js",
+            "field@tests/unit/toFormData.test.js",
+            "field@tests/unit/toFormData.test.js",
+            "formToJSON@index.d.ts",
+            "formToJSON@lib/axios.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-15",
+          "sentence": "CancelToken 的 source 静态方法要导出",
+          "expected": "CancelToken@lib/cancel/CancelToken.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "CancelToken@index.d.ts",
+          "top5": [
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-16",
+          "sentence": "CanceledError 的 __CANCEL__ 判断补全",
+          "expected": "CanceledError@lib/cancel/CanceledError.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "CanceledError@lib/cancel/CanceledError.js",
+          "top5": [
+            "cancel@tests/unit/cancel/canceledError.test.js",
+            "cancel@tests/unit/cancel/canceledError.test.js",
+            "CanceledError@lib/cancel/CanceledError.js",
+            "cancel@lib/cancel/CancelToken.js",
+            "cancel@lib/cancel/CancelToken.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-17",
+          "sentence": "请求被取消后该工具函数要返回 true 而不是抛错",
+          "expected": "isCancel@lib/cancel/isCancel.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "isCancel@lib/cancel/isCancel.js",
+          "top5": [
+            "cancel@lib/cancel/CancelToken.js",
+            "cancel@lib/cancel/CancelToken.js",
+            "cancel@tests/browser/cancelToken.browser.test.js",
+            "cancel@tests/browser/cancelToken.browser.test.js",
+            "cancel@tests/browser/cancelToken.browser.test.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-18",
+          "sentence": "默认配置里的 transformRequest 数组支持外部追加",
+          "expected": "defaults@lib/defaults/index.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "transformRequest@lib/defaults/index.js",
+          "top5": [
+            "defaults@lib/defaults/index.js",
+            "transform@lib/core/transformData.js",
+            "_transform@lib/helpers/AxiosTransformStream.js",
+            "_transform@lib/helpers/ZlibHeaderTransformStream.js",
+            "__transform@lib/helpers/ZlibHeaderTransformStream.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-19",
+          "sentence": "buildURL 处理 url 已带 query 的拼接",
+          "expected": "buildURL@lib/helpers/buildURL.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "buildURL@lib/helpers/buildURL.js",
+          "top5": [
+            "query@tests/unit/helpers/buildURL.test.js",
+            "query@tests/unit/helpers/buildURL.test.js",
+            "buildURL@lib/helpers/buildURL.js",
+            "query@docs/scripts/process-sponsors.js",
+            "query@docs/scripts/process-sponsors.js"
+          ],
+          "error": null
+        },
+        {
+          "id": "axios-20",
+          "sentence": "嵌套对象序列化成表单数据时限制深度",
+          "expected": "toFormData@lib/helpers/toFormData.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "toFormData@lib/helpers/toFormData.js",
+          "top5": [
+            "formData@examples/postMultipartFormData/index.html",
+            "formData@tests/unit/helpers/formDataToJSON.test.js",
+            "formData@tests/unit/helpers/formDataToJSON.test.js",
+            "formData@tests/unit/helpers/formDataToJSON.test.js",
+            "formData@tests/unit/helpers/formDataToJSON.test.js"
+          ],
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "headlessui",
+      "symbol_total": 16117,
+      "small": false,
+      "hits": 11,
+      "cases": 20,
+      "accuracy": 0.55,
+      "details": [
+        {
+          "id": "headlessui-01",
+          "sentence": "Button 渲染成 a 标签时不要再输出 type 属性",
+          "expected": "Button@packages/@headlessui-react/src/components/button/button.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "useResolveButtonType@packages/@headlessui-react/src/hooks/use-resolve-button-type.ts",
+          "top5": [
+            "useResolveButtonType@packages/@headlessui-react/src/hooks/use-resolve-button-type.ts",
+            "useResolveButtonType@packages/@headlessui-vue/src/hooks/use-resolve-button-type.ts",
+            "Button@packages/@headlessui-react/src/components/button/button.tsx",
+            "Button@playgrounds/react/components/button.tsx",
+            "DEFAULT_BUTTON_TAG@packages/@headlessui-react/src/components/button/button.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-02",
+          "sentence": "复选框的点击热区扩大到整行",
+          "expected": "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+          "top5": [
+            "checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.test.tsx",
+            "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "CheckboxFn@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "handleClick@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "CheckboxProps@packages/@headlessui-react/src/components/checkbox/checkbox.test.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-03",
+          "sentence": "Combobox 输入过滤改成防抖并支持异步选项",
+          "expected": "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "ComboboxInput@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+          "top5": [
+            "filter@packages/@headlessui-vue/src/components/combobox/combobox.test.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "debounce@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "ComboboxInput@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-04",
+          "sentence": "ComboboxOption 选中后滚动到可视区域",
+          "expected": "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+          "top5": [
+            "assertNoSelectedComboboxOption@packages/@headlessui-react/src/test-utils/accessibility-assertions.ts",
+            "assertNoSelectedComboboxOption@packages/@headlessui-vue/src/test-utils/accessibility-assertions.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-05",
+          "sentence": "弹窗打开时禁止背景滚动",
+          "expected": "Dialog@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "preventScroll@packages/@headlessui-react/src/hooks/document-overflow/prevent-scroll.ts",
+          "top5": [
+            "preventScroll@packages/@headlessui-react/src/hooks/document-overflow/prevent-scroll.ts",
+            "preventScroll@packages/@headlessui-vue/src/hooks/document-overflow/prevent-scroll.ts",
+            "Open@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "Open@packages/@headlessui-react/src/internal/open-closed.tsx",
+            "Open@packages/@headlessui-vue/src/components/dialog/dialog.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-06",
+          "sentence": "对话框面板加关闭动画",
+          "expected": "DialogPanel@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "DialogPanel@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+          "top5": [
+            "close@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "panel@packages/@headlessui-vue/src/components/dialog/dialog.test.ts",
+            "close@packages/@headlessui-vue/src/components/dialog/dialog.ts",
+            "DialogPanel@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "DialogPanel@packages/@headlessui-vue/src/components/dialog/dialog.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-07",
+          "sentence": "Disclosure 展开状态支持受控模式",
+          "expected": "Disclosure@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Disclosure@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+          "top5": [
+            "Disclosure@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "Disclosure@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "disclosureState@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "disclosureState@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "DisclosureStates@packages/@headlessui-react/src/components/disclosure/disclosure.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-08",
+          "sentence": "DisclosurePanel 支持静态渲染不卸载",
+          "expected": "DisclosurePanel@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "DisclosurePanel@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+          "top5": [
+            "panel@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "Disclosure@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "Disclosure@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "DisclosurePanel@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "DisclosurePanel@packages/@headlessui-vue/src/components/disclosure/disclosure.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-09",
+          "sentence": "Field 要把内部控件和描述文本用 describedby 关联",
+          "expected": "Field@packages/@headlessui-react/src/components/field/field.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Field@packages/@headlessui-react/src/components/field/field.tsx",
+          "top5": [
+            "field@packages/@headlessui-react/src/components/field/field.test.tsx",
+            "Field@packages/@headlessui-react/src/components/field/field.tsx",
+            "field@packages/@headlessui-react/src/components/fieldset/fieldset.test.tsx",
+            "describedby@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "describedby@packages/@headlessui-react/src/components/menu/menu.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-10",
+          "sentence": "Input 组件支持前后缀插槽",
+          "expected": "Input@packages/@headlessui-react/src/components/input/input.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Input@packages/@headlessui-react/src/components/input/input.tsx",
+          "top5": [
+            "Input@packages/@headlessui-react/src/components/input/input.tsx",
+            "Input@playgrounds/react/components/input.tsx",
+            "_internal_ComponentInput@packages/@headlessui-react/src/components/input/input.tsx",
+            "input@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "input@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-11",
+          "sentence": "下拉列表展开时高亮当前选中项",
+          "expected": "Listbox@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "OpenListbox@packages/@headlessui-react/src/components/listbox/listbox-machine.ts",
+          "top5": [
+            "current@packages/@headlessui-react/src/components/listbox/listbox-machine.ts",
+            "Listbox@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "Listbox@packages/@headlessui-vue/src/components/listbox/listbox.ts",
+            "ListboxSelectedOption@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "ListboxSelectedOptionProps@packages/@headlessui-react/src/components/listbox/listbox.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-12",
+          "sentence": "ListboxOption 的 value 支持对象类型",
+          "expected": "ListboxOption@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "ListboxOptionProps@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+          "top5": [
+            "Listbox@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "Listbox@packages/@headlessui-vue/src/components/listbox/listbox.ts",
+            "ListboxOption@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "ListboxOption@packages/@headlessui-vue/src/components/listbox/listbox.ts",
+            "ListboxOptions@packages/@headlessui-react/src/components/listbox/listbox.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-13",
+          "sentence": "菜单打开时按 ESC 关闭并把焦点还给触发按钮",
+          "expected": "Menu@packages/@headlessui-react/src/components/menu/menu.tsx",
+          "hit": false,
+          "expected_in_candidates": false,
+          "candidate_count": 50,
+          "order0": "CloseMenu@packages/@headlessui-react/src/components/menu/menu-machine.ts",
+          "top5": [
+            "CloseButton@packages/@headlessui-react/src/components/close-button/close-button.tsx",
+            "CloseButtonFn@packages/@headlessui-react/src/components/close-button/close-button.tsx",
+            "CloseButtonProps@packages/@headlessui-react/src/components/close-button/close-button.tsx",
+            "Open@packages/@headlessui-react/src/components/menu/menu-machine.ts",
+            "Open@packages/@headlessui-react/src/internal/open-closed.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-14",
+          "sentence": "MenuItem 禁用态不响应点击",
+          "expected": "MenuItem@packages/@headlessui-react/src/components/menu/menu.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "MenuItem@packages/@headlessui-react/src/components/menu/menu.tsx",
+          "top5": [
+            "Menu@packages/@headlessui-react/src/components/menu/menu.tsx",
+            "Menu@packages/@headlessui-vue/src/components/menu/menu.ts",
+            "MenuItem@packages/@headlessui-react/src/components/menu/menu.tsx",
+            "MenuItem@packages/@headlessui-vue/src/components/menu/menu.ts",
+            "MenuItems@packages/@headlessui-react/src/components/menu/menu.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-15",
+          "sentence": "Popover 面板超出视口时自动翻转方向",
+          "expected": "Popover@packages/@headlessui-react/src/components/popover/popover.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "PopoverPanel@packages/@headlessui-react/src/components/popover/popover.tsx",
+          "top5": [
+            "panel@packages/@headlessui-react/src/components/popover/popover-machine.ts",
+            "panel@packages/@headlessui-vue/src/components/popover/popover.ts",
+            "Popover@packages/@headlessui-react/src/components/popover/popover.tsx",
+            "Popover@packages/@headlessui-vue/src/components/popover/popover.ts",
+            "PopoverPanel@packages/@headlessui-react/src/components/popover/popover.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-16",
+          "sentence": "PopoverPanel 关闭后保留 DOM 节点",
+          "expected": "PopoverPanel@packages/@headlessui-react/src/components/popover/popover.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "PopoverPanel@packages/@headlessui-react/src/components/popover/popover.tsx",
+          "top5": [
+            "dom@packages/@headlessui-vue/src/utils/dom.ts",
+            "panel@packages/@headlessui-react/src/components/popover/popover-machine.ts",
+            "close@packages/@headlessui-react/src/components/popover/popover.tsx",
+            "close@packages/@headlessui-vue/src/components/popover/popover.ts",
+            "close@packages/@headlessui-vue/src/components/popover/popover.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-17",
+          "sentence": "RadioGroup 支持左右方向键切换选项",
+          "expected": "RadioGroup@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "RadioGroupFn@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+          "top5": [
+            "Radio@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+            "RadioGroup@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+            "RadioGroup@packages/@headlessui-vue/src/components/radio-group/radio-group.ts",
+            "RadioGroupFn@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+            "RadioGroupRoot@packages/@headlessui-react/src/components/radio-group/radio-group.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-18",
+          "sentence": "开关组件支持键盘空格切换",
+          "expected": "Switch@packages/@headlessui-react/src/components/switch/switch.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Switch@packages/@headlessui-react/src/components/switch/switch.tsx",
+          "top5": [
+            "_internal_ComponentSwitch@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "_internal_ComponentSwitchGroup@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "_internal_ComponentSwitchLabel@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "_internal_ComponentSwitchDescription@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "Switch@packages/@headlessui-react/src/components/switch/switch.tsx"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-19",
+          "sentence": "进出场动画在首次挂载时也要生效",
+          "expected": "Transition@packages/@headlessui-react/src/components/transition/transition.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "TransitionRoot@packages/@headlessui-react/src/components/transition/transition.tsx",
+          "top5": [
+            "Transition@packages/@headlessui-react/src/components/transition/transition.tsx",
+            "transition@packages/@headlessui-vue/src/components/transitions/utils/transition.ts",
+            "transitions@playgrounds/react/page-examples/transitions/full-page-examples/full-page-transition.tsx",
+            "useTransition@packages/@headlessui-react/src/hooks/use-transition.ts",
+            "transitionBag@packages/@headlessui-vue/src/components/transitions/transition.ts"
+          ],
+          "error": null
+        },
+        {
+          "id": "headlessui-20",
+          "sentence": "点击外部区域关闭浮层的逻辑支持忽略白名单元素",
+          "expected": "useOutsideClick@packages/@headlessui-react/src/hooks/use-outside-click.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "useOutsideClick@packages/@headlessui-react/src/hooks/use-outside-click.ts",
+          "top5": [
+            "useOutsideClick@packages/@headlessui-react/src/hooks/use-outside-click.ts",
+            "useOutsideClick@packages/@headlessui-vue/src/hooks/use-outside-click.ts",
+            "close@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "close@packages/@headlessui-react/src/components/popover/popover.tsx",
+            "Close@packages/@headlessui-react/src/hooks/use-quick-release.ts"
+          ],
+          "error": null
+        }
+      ]
+    }
+  ]
+}
