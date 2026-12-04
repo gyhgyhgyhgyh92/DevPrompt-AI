@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -87,7 +88,12 @@ class CaseResult:
     expected_in_candidates: bool
     candidate_count: int
     order0: str | None
+    rank_position: int | None
+    top3: list[str]
     top5: list[str]
+    top3_hit: bool
+    top5_hit: bool
+    elapsed_ms: int = 0
     error: str | None = None  # 单例 LLM 异常（超时等）：诚实计 MISS 并留因，不击穿整仓
 
 
@@ -105,6 +111,14 @@ class RepoResult:
     @property
     def accuracy(self) -> float:
         return self.hits / len(self.results) if self.results else 0.0
+
+    @property
+    def top3_hits(self) -> int:
+        return sum(1 for r in self.results if r.top3_hit)
+
+    @property
+    def top5_hits(self) -> int:
+        return sum(1 for r in self.results if r.top5_hit)
 
 
 class _DryMockDecider:
@@ -148,6 +162,37 @@ def _load_cases(repo_dir: Path) -> list[Case]:
     return cases
 
 
+def _rank_view(
+    cands: list[Candidate],
+    order: list[int],
+    expected_symbol: str,
+    expected_path: str,
+) -> tuple[str | None, int | None, list[str], list[str], bool, bool]:
+    """按模型排序计算 top-k 视图（top3/top5 必须是模型顺序，不是候选原序）。"""
+    if any(index < 0 or index >= len(cands) for index in order):
+        raise ValueError(f"order 含越界索引：{order}，候选数 {len(cands)}")
+    ranked = [cands[index] for index in order]
+    order0 = f"{ranked[0].name}@{ranked[0].path}" if ranked else None
+    rank_position = next(
+        (
+            position
+            for position, candidate in enumerate(ranked, start=1)
+            if candidate.name == expected_symbol and candidate.path == expected_path
+        ),
+        None,
+    )
+    top3 = [f"{candidate.name}@{candidate.path}" for candidate in ranked[:3]]
+    top5 = [f"{candidate.name}@{candidate.path}" for candidate in ranked[:5]]
+    return (
+        order0,
+        rank_position,
+        top3,
+        top5,
+        rank_position is not None and rank_position <= 3,
+        rank_position is not None and rank_position <= 5,
+    )
+
+
 async def measure_repo(
     repo: dict[str, object],
     provider: SymbolTableProvider,
@@ -173,14 +218,24 @@ async def measure_repo(
         )
         hit = False
         order0: str | None = None
+        rank_position: int | None = None
+        top3: list[str] = []
+        top5: list[str] = []
+        top3_hit = False
+        top5_hit = False
+        elapsed_ms = 0
         error: str | None = None
         if cands:
+            started = time.perf_counter()
             try:
                 out = await decider.rank_components(case.sentence, cands)
-                top = cands[out.order[0]]
-                order0 = f"{top.name}@{top.path}"
-                hit = top.name == case.expected_symbol and top.path == case.expected_path
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
+                order0, rank_position, top3, top5, top3_hit, top5_hit = _rank_view(
+                    cands, out.order, case.expected_symbol, case.expected_path
+                )
+                hit = rank_position == 1
             except Exception as exc:  # noqa: BLE001 - 单例失败计 MISS 并留因
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
                 if _is_fatal_api_error(exc):
                     raise  # 账户级故障：继续跑只会产出整批无效 MISS，快速中止交由上层处置
                 error = f"{type(exc).__name__}: {exc}"[:200]
@@ -194,7 +249,12 @@ async def measure_repo(
                 expected_in_candidates=expected_in_candidates,
                 candidate_count=len(cands),
                 order0=order0,
-                top5=[f"{c.name}@{c.path}" for c in cands[:5]],
+                rank_position=rank_position,
+                top3=top3,
+                top5=top5,
+                top3_hit=top3_hit,
+                top5_hit=top5_hit,
+                elapsed_ms=elapsed_ms,
                 error=error,
             )
         )
@@ -206,6 +266,8 @@ def _build_payload(
 ) -> dict[str, object]:
     total_cases = sum(len(r.results) for r in repos)
     total_hits = sum(r.hits for r in repos)
+    total_top3 = sum(r.top3_hits for r in repos)
+    total_top5 = sum(r.top5_hits for r in repos)
     accuracy = total_hits / total_cases if total_cases else 0.0
     # dry 模式不套用门禁：passed=null（gate_applied=false 表明准确率不作为判定依据）
     return {
@@ -217,6 +279,10 @@ def _build_payload(
         "total_cases": total_cases,
         "total_hits": total_hits,
         "accuracy": accuracy,
+        "top3_hits": total_top3,
+        "top3_accuracy": total_top3 / total_cases if total_cases else 0.0,
+        "top5_hits": total_top5,
+        "top5_accuracy": total_top5 / total_cases if total_cases else 0.0,
         "passed": accuracy >= PASS_LINE if mode == "real" else None,
         "repos": [
             {
@@ -226,6 +292,10 @@ def _build_payload(
                 "hits": r.hits,
                 "cases": len(r.results),
                 "accuracy": r.accuracy,
+                "top3_hits": r.top3_hits,
+                "top3_accuracy": r.top3_hits / len(r.results) if r.results else 0.0,
+                "top5_hits": r.top5_hits,
+                "top5_accuracy": r.top5_hits / len(r.results) if r.results else 0.0,
                 "details": [
                     {
                         "id": c.case_id,
@@ -235,7 +305,12 @@ def _build_payload(
                         "expected_in_candidates": c.expected_in_candidates,
                         "candidate_count": c.candidate_count,
                         "order0": c.order0,
+                        "rank_position": c.rank_position,
+                        "top3": c.top3,
                         "top5": c.top5,
+                        "top3_hit": c.top3_hit,
+                        "top5_hit": c.top5_hit,
+                        "elapsed_ms": c.elapsed_ms,
                         "error": c.error,
                     }
                     for c in r.results
