@@ -46,29 +46,6 @@ async def test_rank_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
     assert out.order == [1, 0]
 
 
-async def test_rank_components_applies_top5_rerank(monkeypatch: pytest.MonkeyPatch) -> None:
-    cands = [
-        Candidate(name="Session", path="src/sessions.py", line=1, score=1.0, source="symbol"),
-        Candidate(name="session", path="src/sessions.py", line=2, score=1.0, source="symbol"),
-    ]
-
-    async def fake_llm(
-        cfg: AppConfig,
-        output_type: type[RankComponentsOutput],
-        system: str,
-        user: str,
-        *,
-        timeout: float = 10.0,
-        **_kwargs: object,
-    ) -> RankComponentsOutput:
-        return RankComponentsOutput(order=[0, 1], confidence=0.8)
-
-    monkeypatch.setattr(fb, "chat_structured", fake_llm)
-    out = await LLMFallbackDecider(_cfg()).rank_components("requests.session() 复用", cands)
-
-    assert out.order[0] == 1
-
-
 async def test_rank_partial_order_is_padded(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_llm(
         cfg: AppConfig,

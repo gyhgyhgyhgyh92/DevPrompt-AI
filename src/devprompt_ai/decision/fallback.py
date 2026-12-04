@@ -36,7 +36,6 @@ from devprompt_ai.domain.decision.port import (
     RankComponentsOutput,
     ScorePromptsOutput,
 )
-from devprompt_ai.domain.decision.rerank import rerank_top5
 from devprompt_ai.domain.errors import DevPromptError
 from devprompt_ai.domain.models import Candidate, FactResult
 from devprompt_ai.domain.retrieval.query_rewrite import QueryRewriteOutput, RewrittenQuery
@@ -128,7 +127,6 @@ class LLMFallbackDecider:
             purpose="rank",
         )
         validate_ranking(out, len(candidates))
-        out.order = rerank_top5(sentence, candidates, out.order)
         return out
 
     async def probe_facts(
