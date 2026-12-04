@@ -1,0 +1,607 @@
+{
+  "date": "2026-12-04",
+  "mode": "real",
+  "metric_source": "LLM 排序准确率",
+  "gate_applied": true,
+  "limit": 4,
+  "total_cases": 20,
+  "total_hits": 15,
+  "accuracy": 0.75,
+  "top3_hits": 20,
+  "top3_accuracy": 1.0,
+  "top5_hits": 20,
+  "top5_accuracy": 1.0,
+  "passed": false,
+  "repos": [
+    {
+      "id": "click",
+      "symbol_total": 2470,
+      "small": false,
+      "hits": 4,
+      "cases": 4,
+      "accuracy": 1.0,
+      "top3_hits": 4,
+      "top3_accuracy": 1.0,
+      "top5_hits": 4,
+      "top5_accuracy": 1.0,
+      "details": [
+        {
+          "id": "click-01",
+          "sentence": "click 的 echo 输出 json 时不要转义中文",
+          "expected": "echo@src/click/utils.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "echo@src/click/utils.py",
+          "rank_position": 1,
+          "top3": [
+            "echo@src/click/utils.py",
+            "echo@src/click/__init__.py",
+            "test_echo@tests/test_utils/test_echo.py"
+          ],
+          "top5": [
+            "echo@src/click/utils.py",
+            "echo@src/click/__init__.py",
+            "test_echo@tests/test_utils/test_echo.py",
+            "test_echo_color_flag@tests/test_utils/test_echo.py",
+            "test_echo_no_streams@tests/test_utils/test_echo.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 4060,
+          "error": null
+        },
+        {
+          "id": "click-02",
+          "sentence": "超长文件名显示时中间截断加省略号",
+          "expected": "format_filename@src/click/utils.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 10,
+          "order0": "format_filename@src/click/utils.py",
+          "rank_position": 1,
+          "top3": [
+            "format_filename@src/click/utils.py",
+            "_truncate_visible@src/click/_textwrap.py",
+            "format_filename@src/click/__init__.py"
+          ],
+          "top5": [
+            "format_filename@src/click/utils.py",
+            "_truncate_visible@src/click/_textwrap.py",
+            "format_filename@src/click/__init__.py",
+            "test_filename_formatting@tests/test_utils/test_format_filename.py",
+            "test_truncate_visible@tests/test_compat.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 3140,
+          "error": null
+        },
+        {
+          "id": "click-03",
+          "sentence": "CliRunner 混合 stdout stderr 的捕获顺序不稳定",
+          "expected": "CliRunner@src/click/testing.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "CliRunner@src/click/testing.py",
+          "rank_position": 1,
+          "top3": [
+            "CliRunner@src/click/testing.py",
+            "stdout@src/click/testing.py",
+            "stderr@src/click/testing.py"
+          ],
+          "top5": [
+            "CliRunner@src/click/testing.py",
+            "stdout@src/click/testing.py",
+            "stderr@src/click/testing.py",
+            "cli_stderr@tests/test_testing.py",
+            "cli_empty_stderr@tests/test_testing.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 4468,
+          "error": null
+        },
+        {
+          "id": "click-04",
+          "sentence": "命令装饰器支持从 yaml 读默认参数",
+          "expected": "command@src/click/decorators.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "command@src/click/decorators.py",
+          "rank_position": 1,
+          "top3": [
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py"
+          ],
+          "top5": [
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py",
+            "command@src/click/decorators.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 10330,
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "requests",
+      "symbol_total": 1301,
+      "small": false,
+      "hits": 3,
+      "cases": 4,
+      "accuracy": 0.75,
+      "top3_hits": 4,
+      "top3_accuracy": 1.0,
+      "top5_hits": 4,
+      "top5_accuracy": 1.0,
+      "details": [
+        {
+          "id": "requests-01",
+          "sentence": "Session 会话对象在 close 之后复用要给警告",
+          "expected": "Session@src/requests/sessions.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Session@src/requests/sessions.py",
+          "rank_position": 1,
+          "top3": [
+            "Session@src/requests/sessions.py",
+            "close@src/requests/sessions.py",
+            "request@src/requests/sessions.py"
+          ],
+          "top5": [
+            "Session@src/requests/sessions.py",
+            "close@src/requests/sessions.py",
+            "request@src/requests/sessions.py",
+            "send@src/requests/sessions.py",
+            "send@src/requests/sessions.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 9719,
+          "error": null
+        },
+        {
+          "id": "requests-02",
+          "sentence": "requests.session() 建的会话支持 with 上下文管理器",
+          "expected": "session@src/requests/sessions.py",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Session@src/requests/sessions.py",
+          "rank_position": 2,
+          "top3": [
+            "Session@src/requests/sessions.py",
+            "session@src/requests/sessions.py",
+            "SessionRedirectMixin@src/requests/sessions.py"
+          ],
+          "top5": [
+            "Session@src/requests/sessions.py",
+            "session@src/requests/sessions.py",
+            "SessionRedirectMixin@src/requests/sessions.py",
+            "request@src/requests/sessions.py",
+            "prepare_request@src/requests/sessions.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 11538,
+          "error": null
+        },
+        {
+          "id": "requests-03",
+          "sentence": "mount 挂载适配器的前缀匹配支持通配符",
+          "expected": "mount@src/requests/sessions.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 21,
+          "order0": "mount@src/requests/sessions.py",
+          "rank_position": 1,
+          "top3": [
+            "mount@src/requests/sessions.py",
+            "test_session_get_adapter_prefix_matching@tests/test_requests.py",
+            "test_session_get_adapter_prefix_matching_mixed_case@tests/test_requests.py"
+          ],
+          "top5": [
+            "mount@src/requests/sessions.py",
+            "test_session_get_adapter_prefix_matching@tests/test_requests.py",
+            "test_session_get_adapter_prefix_matching_mixed_case@tests/test_requests.py",
+            "test_session_get_adapter_prefix_with_trailing_slash@tests/test_requests.py",
+            "test_session_get_adapter_prefix_without_trailing_slash@tests/test_requests.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 1874,
+          "error": null
+        },
+        {
+          "id": "requests-04",
+          "sentence": "get_adapter 按 url 前缀选适配器时支持正则",
+          "expected": "get_adapter@src/requests/sessions.py",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "get_adapter@src/requests/sessions.py",
+          "rank_position": 1,
+          "top3": [
+            "get_adapter@src/requests/sessions.py",
+            "test_session_get_adapter_prefix_matching@tests/test_requests.py",
+            "test_session_get_adapter_prefix_matching_mixed_case@tests/test_requests.py"
+          ],
+          "top5": [
+            "get_adapter@src/requests/sessions.py",
+            "test_session_get_adapter_prefix_matching@tests/test_requests.py",
+            "test_session_get_adapter_prefix_matching_mixed_case@tests/test_requests.py",
+            "test_session_get_adapter_prefix_with_trailing_slash@tests/test_requests.py",
+            "test_session_get_adapter_prefix_without_trailing_slash@tests/test_requests.py"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 7494,
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "pinia",
+      "symbol_total": 2393,
+      "small": false,
+      "hits": 4,
+      "cases": 4,
+      "accuracy": 1.0,
+      "top3_hits": 4,
+      "top3_accuracy": 1.0,
+      "top5_hits": 4,
+      "top5_accuracy": 1.0,
+      "details": [
+        {
+          "id": "pinia-01",
+          "sentence": "defineStore 的 id 支持省略并从文件名推导",
+          "expected": "defineStore@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "defineStore@packages/pinia/src/store.ts",
+          "rank_position": 1,
+          "top3": [
+            "defineStore@packages/pinia/src/store.ts",
+            "id@packages/pinia/src/store.ts",
+            "DefineStoreOptions@packages/pinia/src/types.ts"
+          ],
+          "top5": [
+            "defineStore@packages/pinia/src/store.ts",
+            "id@packages/pinia/src/store.ts",
+            "DefineStoreOptions@packages/pinia/src/types.ts",
+            "id@packages/pinia/src/types.ts",
+            "DefineStoreOptionsBase@packages/pinia/src/types.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 8702,
+          "error": null
+        },
+        {
+          "id": "pinia-02",
+          "sentence": "createSetupStore 里补上 devtools 注册的时机",
+          "expected": "createSetupStore@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "createSetupStore@packages/pinia/src/store.ts",
+          "rank_position": 1,
+          "top3": [
+            "createSetupStore@packages/pinia/src/store.ts",
+            "addStoreToDevtools@packages/pinia/src/devtools/plugin.ts",
+            "registerPiniaDevtools@packages/pinia/src/devtools/plugin.ts"
+          ],
+          "top5": [
+            "createSetupStore@packages/pinia/src/store.ts",
+            "addStoreToDevtools@packages/pinia/src/devtools/plugin.ts",
+            "registerPiniaDevtools@packages/pinia/src/devtools/plugin.ts",
+            "setupStore@packages/pinia/src/store.ts",
+            "createOptionsStore@packages/pinia/src/store.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 4891,
+          "error": null
+        },
+        {
+          "id": "pinia-03",
+          "sentence": "$patch 传回调函数时支持异步分批修改",
+          "expected": "$patch@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 43,
+          "order0": "$patch@packages/pinia/src/store.ts",
+          "rank_position": 1,
+          "top3": [
+            "$patch@packages/pinia/src/store.ts",
+            "$patch@packages/pinia/src/types.ts",
+            "$patch@packages/pinia/src/types.ts"
+          ],
+          "top5": [
+            "$patch@packages/pinia/src/store.ts",
+            "$patch@packages/pinia/src/types.ts",
+            "$patch@packages/pinia/src/types.ts",
+            "patchFunction@packages/pinia/src/types.ts",
+            "SubscriptionCallbackMutationPatchFunction@packages/pinia/src/types.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 3301,
+          "error": null
+        },
+        {
+          "id": "pinia-04",
+          "sentence": "表单 store 支持一键重置回初始状态",
+          "expected": "$reset@packages/pinia/src/store.ts",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "$reset@packages/pinia/src/store.ts",
+          "rank_position": 1,
+          "top3": [
+            "$reset@packages/pinia/src/store.ts",
+            "$reset@packages/pinia/src/store.ts",
+            "$reset@packages/pinia/src/types.ts"
+          ],
+          "top5": [
+            "$reset@packages/pinia/src/store.ts",
+            "$reset@packages/pinia/src/store.ts",
+            "$reset@packages/pinia/src/types.ts",
+            "StoreState@packages/pinia/src/store.ts",
+            "state@packages/pinia/src/store.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 6766,
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "axios",
+      "symbol_total": 28297,
+      "small": false,
+      "hits": 1,
+      "cases": 4,
+      "accuracy": 0.25,
+      "top3_hits": 4,
+      "top3_accuracy": 1.0,
+      "top5_hits": 4,
+      "top5_accuracy": 1.0,
+      "details": [
+        {
+          "id": "axios-01",
+          "sentence": "Axios 实例上要暴露 getUri 方法",
+          "expected": "Axios@lib/core/Axios.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "getUri@lib/core/Axios.js",
+          "rank_position": 3,
+          "top3": [
+            "getUri@lib/core/Axios.js",
+            "getUri@index.d.ts",
+            "Axios@lib/core/Axios.js"
+          ],
+          "top5": [
+            "getUri@lib/core/Axios.js",
+            "getUri@index.d.ts",
+            "Axios@lib/core/Axios.js",
+            "axios@lib/axios.js",
+            "Axios@index.d.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 12178,
+          "error": null
+        },
+        {
+          "id": "axios-02",
+          "sentence": "AxiosError 的 toJSON 输出带上 config 摘要",
+          "expected": "AxiosError@lib/core/AxiosError.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "toJSON@lib/core/AxiosError.js",
+          "rank_position": 2,
+          "top3": [
+            "toJSON@lib/core/AxiosError.js",
+            "AxiosError@lib/core/AxiosError.js",
+            "hasOwnOrPrototypeToJSON@lib/core/AxiosError.js"
+          ],
+          "top5": [
+            "toJSON@lib/core/AxiosError.js",
+            "AxiosError@lib/core/AxiosError.js",
+            "hasOwnOrPrototypeToJSON@lib/core/AxiosError.js",
+            "toJSON@tests/unit/core/AxiosError.test.js",
+            "toJSON@tests/unit/core/AxiosError.test.js"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 5278,
+          "error": null
+        },
+        {
+          "id": "axios-03",
+          "sentence": "AxiosHeaders 的 set 支持传对象批量设置",
+          "expected": "AxiosHeaders@lib/core/AxiosHeaders.js",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "AxiosHeaders@lib/core/AxiosHeaders.js",
+          "rank_position": 1,
+          "top3": [
+            "AxiosHeaders@lib/core/AxiosHeaders.js",
+            "set@lib/core/AxiosHeaders.js",
+            "setHeaders@lib/core/AxiosHeaders.js"
+          ],
+          "top5": [
+            "AxiosHeaders@lib/core/AxiosHeaders.js",
+            "set@lib/core/AxiosHeaders.js",
+            "setHeaders@lib/core/AxiosHeaders.js",
+            "setHeader@lib/core/AxiosHeaders.js",
+            "AxiosHeaders@index.d.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 6026,
+          "error": null
+        },
+        {
+          "id": "axios-04",
+          "sentence": "InterceptorManager 的 eject 之后 forEach 不应再遍历到",
+          "expected": "InterceptorManager@lib/core/InterceptorManager.js",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "eject@lib/core/InterceptorManager.js",
+          "rank_position": 3,
+          "top3": [
+            "eject@lib/core/InterceptorManager.js",
+            "forEach@lib/core/InterceptorManager.js",
+            "InterceptorManager@lib/core/InterceptorManager.js"
+          ],
+          "top5": [
+            "eject@lib/core/InterceptorManager.js",
+            "forEach@lib/core/InterceptorManager.js",
+            "InterceptorManager@lib/core/InterceptorManager.js",
+            "forEachHandler@lib/core/InterceptorManager.js",
+            "eject@index.d.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 6570,
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "headlessui",
+      "symbol_total": 16117,
+      "small": false,
+      "hits": 3,
+      "cases": 4,
+      "accuracy": 0.75,
+      "top3_hits": 4,
+      "top3_accuracy": 1.0,
+      "top5_hits": 4,
+      "top5_accuracy": 1.0,
+      "details": [
+        {
+          "id": "headlessui-01",
+          "sentence": "Button 渲染成 a 标签时不要再输出 type 属性",
+          "expected": "Button@packages/@headlessui-react/src/components/button/button.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Button@packages/@headlessui-react/src/components/button/button.tsx",
+          "rank_position": 1,
+          "top3": [
+            "Button@packages/@headlessui-react/src/components/button/button.tsx",
+            "useResolveButtonType@packages/@headlessui-react/src/hooks/use-resolve-button-type.ts",
+            "useResolveButtonType@packages/@headlessui-vue/src/hooks/use-resolve-button-type.ts"
+          ],
+          "top5": [
+            "Button@packages/@headlessui-react/src/components/button/button.tsx",
+            "useResolveButtonType@packages/@headlessui-react/src/hooks/use-resolve-button-type.ts",
+            "useResolveButtonType@packages/@headlessui-vue/src/hooks/use-resolve-button-type.ts",
+            "DEFAULT_BUTTON_TAG@packages/@headlessui-react/src/components/button/button.tsx",
+            "ButtonFn@packages/@headlessui-react/src/components/button/button.tsx"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 8177,
+          "error": null
+        },
+        {
+          "id": "headlessui-02",
+          "sentence": "复选框的点击热区扩大到整行",
+          "expected": "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+          "rank_position": 1,
+          "top3": [
+            "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "handleClick@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "CheckboxProps@packages/@headlessui-react/src/components/checkbox/checkbox.tsx"
+          ],
+          "top5": [
+            "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "handleClick@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "CheckboxProps@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "CheckboxFn@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "DEFAULT_CHECKBOX_TAG@packages/@headlessui-react/src/components/checkbox/checkbox.tsx"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 5065,
+          "error": null
+        },
+        {
+          "id": "headlessui-03",
+          "sentence": "Combobox 输入过滤改成防抖并支持异步选项",
+          "expected": "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+          "hit": false,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+          "rank_position": 2,
+          "top3": [
+            "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "debounce@packages/@headlessui-vue/src/components/combobox/combobox.ts"
+          ],
+          "top5": [
+            "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "debounce@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "handleInput@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "ComboboxInput@packages/@headlessui-vue/src/components/combobox/combobox.ts"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 11604,
+          "error": null
+        },
+        {
+          "id": "headlessui-04",
+          "sentence": "ComboboxOption 选中后滚动到可视区域",
+          "expected": "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+          "hit": true,
+          "expected_in_candidates": true,
+          "candidate_count": 50,
+          "order0": "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+          "rank_position": 1,
+          "top3": [
+            "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "ComboboxOption@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ],
+          "top5": [
+            "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "ComboboxOption@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "ComboboxOptions@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ],
+          "top3_hit": true,
+          "top5_hit": true,
+          "elapsed_ms": 5434,
+          "error": null
+        }
+      ]
+    }
+  ]
+}
