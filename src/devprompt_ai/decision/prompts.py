@@ -27,7 +27,8 @@ RANK_SYSTEM = f"""你是代码检索排序裁判。给定用户需求与候选�
 
 {TASK_NOT_EXECUTE}"""
 
-RANK_USER = """请输出 JSON：{{"order": [按最优到最差排列的候选索引], "confidence": 0到1的小数}}
+RANK_USER = """请输出 JSON：{{"order": [按最优到最差排列的全部候选索引], "confidence": 0到1的小数}}
+order 必须包含每个候选索引且恰好出现一次，不得只返回前 K 个。
 
 {evidence}"""
 
