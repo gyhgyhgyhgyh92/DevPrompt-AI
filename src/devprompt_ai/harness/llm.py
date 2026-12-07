@@ -18,7 +18,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Mapping, Sequence
 from contextvars import ContextVar, Token
 from typing import Any, Final, Literal, TypeVar, cast
 
@@ -285,6 +285,25 @@ def _user_payload(user: str, images: tuple[str, ...]) -> str | list[Any]:
     content: list[dict[str, Any]] = [{"type": "input_text", "text": user}]
     content.extend({"type": "input_image", "image_url": img} for img in images)
     return [{"role": "user", "content": content}]
+
+
+def _messages_payload(
+    history: Sequence[tuple[str, str]], user: str, images: tuple[str, ...]
+) -> str | list[Any]:
+    """无历史保持原来的单发字符串；有历史时拼成 SDK 消息列表。"""
+    if not history:
+        return _user_payload(user, images)
+    messages: list[dict[str, Any]] = [
+        {"role": str(role), "content": str(content)}
+        for role, content in history
+        if str(content).strip()
+    ]
+    tail = _user_payload(user, images)
+    if isinstance(tail, list):
+        messages.extend(tail)
+    else:
+        messages.append({"role": "user", "content": tail})
+    return messages
 
 
 async def _run_with_retry(
@@ -699,6 +718,7 @@ async def _structured_once(
     tools: tuple[FunctionTool, ...] = (),
     max_turns: int = 1,
     mcp_servers: tuple[Any, ...] = (),
+    history: Sequence[tuple[str, str]] = (),
 ) -> ModelT:
     """单候选的一次结构化调用（含纠偏重试），失败转细分错误码（M-9）。
 
@@ -726,7 +746,7 @@ async def _structured_once(
         ),
     )
     started = time.monotonic()
-    payload = _user_payload(user, images)
+    payload = _messages_payload(history, user, images)
     # 生成阶段有推送出口时走流式（首字更早）；否则沿用阻塞式调用
     use_stream = purpose == "generate" and _GENERATION_SINK.get() is not None
     try:
@@ -805,7 +825,12 @@ async def _structured_once(
 
 
 def _assert_request_budget(
-    cfg: AppConfig, system: str, user: str, *, purpose: str = "generate"
+    cfg: AppConfig,
+    system: str,
+    user: str,
+    *,
+    purpose: str = "generate",
+    history: Sequence[tuple[str, str]] = (),
 ) -> None:
     """A7 请求级预算断言：system+user+预留输出必须装进窗口，不足即抛。
 
@@ -819,9 +844,13 @@ def _assert_request_budget(
     """
     max_output = int(cfg.effective_llm_params().get("max_tokens") or 0)
     window = cfg.runtime_window()
+    history_text = "\n".join(str(content) for _role, content in history)
+    request_text = f"{system}\n\n{user}"
+    if history_text:
+        request_text = f"{request_text}\n\n{history_text}"
     try:
         ensure_request_fits(
-            estimate_tokens(f"{system}\n\n{user}"),
+            estimate_tokens(request_text),
             request_budget(window, max_output),
         )
     except RequestBudgetError as exc:
@@ -863,6 +892,7 @@ async def chat_structured(
     tools: tuple[FunctionTool, ...] = (),
     max_turns: int = 1,
     mcp_servers: tuple[Any, ...] = (),
+    history: Sequence[tuple[str, str]] = (),
 ) -> ModelT:
     """单次结构化调用（多模型路由 + 主备，G2–G6/G9）。
 
@@ -874,13 +904,13 @@ async def chat_structured(
     路由：候选 ≤1 或未开 `multi_model_routing` 时链上只有当前配置（行为对等）；
     可降级失败（超时/限流/上游错误）按链顺次切换，额度/鉴权类直接抛。
     """
-    _assert_request_budget(cfg, system, user, purpose=purpose)
+    _assert_request_budget(cfg, system, user, purpose=purpose, history=history)
     effective_timeout = timeout if timeout is not None else cfg.llm_timeout
     chain = await _resolve_chain(cfg)
     last_error: DevPromptError | None = None
     for index, candidate in enumerate(chain):
         # 候选级预算：主备模型的窗口可能不同，不能只按激活条目判一次。
-        _assert_request_budget(candidate, system, user, purpose=purpose)
+        _assert_request_budget(candidate, system, user, purpose=purpose, history=history)
         try:
             return await _structured_once(
                 candidate,
@@ -893,6 +923,7 @@ async def chat_structured(
                 tools=tools,
                 max_turns=max_turns,
                 mcp_servers=mcp_servers,
+                history=history,
             )
         except DevPromptError as exc:
             last_error = exc
@@ -1009,6 +1040,7 @@ class LLMGenerator:
             purpose="generate",
             max_turns=self._cfg.generate_tool_turns if servers else 1,
             mcp_servers=tuple(servers),
+            history=ctx.history_messages,
         )
         return out.text
 
