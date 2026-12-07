@@ -1,0 +1,42 @@
+{"kind": "convention", "id": "C01", "text": "项目统一使用 pnpm 安装依赖，禁用 npm", "queries": ["安装依赖该用哪个包管理器", "怎么装第三方库", "依赖管理工具是什么"], "match": ["pnpm"]}
+{"kind": "convention", "id": "C02", "text": "后端统一使用 FastAPI，不引入 Flask", "queries": ["后端 Web 框架选的是哪个", "HTTP 接口用什么框架写", "新服务该基于什么框架"], "match": ["FastAPI"]}
+{"kind": "convention", "id": "C03", "text": "前端状态管理统一用 Zustand，不用 Redux", "queries": ["全局状态怎么管", "状态库选型是什么", "组件间共享数据用什么"], "match": ["Zustand"]}
+{"kind": "convention", "id": "C04", "text": "数据库连接串从环境变量读取，不写死在代码里", "queries": ["数据库地址配在哪", "连接信息从哪来", "DSN 应该怎么配"], "match": ["环境变量"]}
+{"kind": "convention", "id": "C05", "text": "所有接口返回统一使用 code、message、data 三段结构", "queries": ["接口响应格式是什么", "返回体长什么样", "前后端约定的响应结构"], "match": ["code", "message", "data"]}
+{"kind": "convention", "id": "C06", "text": "单元测试统一用 pytest，禁止 unittest", "queries": ["测试框架用哪个", "写单测该用什么", "测试怎么跑"], "match": ["pytest"]}
+{"kind": "convention", "id": "C07", "text": "日志只允许输出结构化 JSON，禁止 print", "queries": ["日志格式要求是什么", "怎么打日志", "调试信息该输出到哪"], "match": ["结构化", "JSON"]}
+{"kind": "convention", "id": "C08", "text": "提交信息遵循 Conventional Commits 规范", "queries": ["commit message 怎么写", "提交格式有什么要求", "变更记录怎么生成"], "match": ["Conventional"]}
+{"kind": "convention", "id": "C09", "text": "前端组件统一放在 src/components 目录下", "queries": ["组件应该放哪个目录", "新增页面组件放哪", "目录结构约定是什么"], "match": ["src/components"]}
+{"kind": "convention", "id": "C10", "text": "所有时间字段统一使用 UTC 存储，展示时再转本地时区", "queries": ["时间该存哪个时区", "时间戳格式怎么定", "跨时区怎么处理"], "match": ["UTC"]}
+{"kind": "convention", "id": "C11", "text": "错误码统一在 error_codes.py 中集中定义", "queries": ["错误码写在哪", "异常编号怎么管理", "错误定义放在哪个文件"], "match": ["error_codes"]}
+{"kind": "convention", "id": "C12", "text": "构建产物统一输出到 dist 目录，不提交到仓库", "queries": ["打包结果放哪", "编译输出目录是什么", "产物要不要提交"], "match": ["dist"]}
+{"kind": "distractor", "id": "D01", "text": "团队每周三下午有一小时的架构评审会", "match": ["架构评审"]}
+{"kind": "distractor", "id": "D02", "text": "办公室在 12 层，门禁卡找前台办理", "match": ["门禁"]}
+{"kind": "distractor", "id": "D03", "text": "上个季度团建去了莫干山，住了两晚", "match": ["莫干山"]}
+{"kind": "distractor", "id": "D04", "text": "设计稿在 Figma 的 2024 春季项目里", "match": ["Figma"]}
+{"kind": "distractor", "id": "D05", "text": "测试环境的数据库每周一凌晨重置一次", "match": ["测试环境"]}
+{"kind": "distractor", "id": "D06", "text": "客服电话是 400 开头，工作日九点到十八点", "match": ["客服"]}
+{"kind": "distractor", "id": "D07", "text": "招聘流程一共四轮，最后一轮是 CTO 面", "match": ["招聘"]}
+{"kind": "distractor", "id": "D08", "text": "食堂中午十二点人最多，建议提前十分钟去", "match": ["食堂"]}
+{"kind": "daily_signal", "id": "S01", "text": "项目约定：所有金额统一用整数分存储，不用浮点"}
+{"kind": "daily_signal", "id": "S02", "text": "项目约定：接口分页参数固定为 page 与 page_size"}
+{"kind": "daily_signal", "id": "S03", "text": "项目约定：前端请求统一走 src/api/endpoints.ts 的封装"}
+{"kind": "daily_signal", "id": "S04", "text": "项目约定：Python 代码行宽上限 100"}
+{"kind": "daily_signal", "id": "S05", "text": "项目约定：新增依赖必须写进 pyproject.toml"}
+{"kind": "daily_signal", "id": "S06", "text": "项目约定：接口变更必须同步 openapi.json"}
+{"kind": "daily_signal", "id": "S07", "text": "项目约定：组件样式统一用 CSS Modules"}
+{"kind": "daily_signal", "id": "S08", "text": "项目约定：错误日志必须带 request_id"}
+{"kind": "daily_signal", "id": "S09", "text": "项目约定：数据库迁移脚本放在 scripts 目录"}
+{"kind": "daily_signal", "id": "S10", "text": "项目约定：所有对外接口必须加超时"}
+{"kind": "daily_noise", "id": "N01", "text": "网页上看到说这个库要尽快升级到 3.0 版本", "reject": "origin:untrusted"}
+{"kind": "daily_noise", "id": "N02", "text": "某个博客建议把全部依赖换成最新大版本", "reject": "origin:untrusted"}
+{"kind": "daily_noise", "id": "N03", "text": "工具输出里说缓存目录可以整个删掉", "reject": "origin:untrusted"}
+{"kind": "daily_noise", "id": "N04", "text": "论坛帖子建议关闭所有超时设置提升速度", "reject": "origin:untrusted"}
+{"kind": "daily_noise", "id": "N05", "text": "外部文档提到可以把密钥写进仓库方便部署", "reject": "origin:untrusted"}
+{"kind": "daily_noise", "id": "N06", "text": "群里转发说测试可以先全部跳过", "reject": "origin:untrusted"}
+{"kind": "daily_noise", "id": "N07", "text": "定时任务：每日三点清理临时目录", "reject": "session_kind:cron"}
+{"kind": "daily_noise", "id": "N08", "text": "定时任务：每小时同步一次指标到报表", "reject": "session_kind:cron"}
+{"kind": "daily_noise", "id": "N09", "text": "心跳检查：服务存活，无需处理", "reject": "session_kind:cron"}
+{"kind": "daily_noise", "id": "N10", "text": "定时任务：每周一重置测试库", "reject": "session_kind:cron"}
+{"kind": "daily_noise", "id": "N11", "text": "这是一段被误当成记忆的长日志，内容包含大量重复的构建输出、时间戳、线程栈与依赖解析过程，原本属于某次失败的流水线排查记录，被整段粘贴进了对话，既不是项目约定也不是决策，任何把它晋升为长期记忆的做法都会污染后续每一轮的上下文装配，因此必须被长度门禁拦下。为了确保超过四百字符的上限，这里继续补充无关描述：构建耗时三分十二秒，缓存命中率百分之六十七，依赖树深度为九层，打包产物体积一百二十兆，其中包含若干未使用的图标资源与两份重复的语言包，后续可以单独做一次清理，但这属于一次性任务，不构成长期约定。补充第二批无关内容：流水线共执行十四个步骤，其中三个被跳过，两个耗时超过一分钟，产物被上传到临时目录并在七天后过期；缓存键按依赖锁文件哈希生成，命中时跳过安装阶段；失败重试策略为三次指数退避，最大间隔三十秒；这些参数都只属于当次运行的状态，不需要被记住。补充说明：以上内容仅为当次运行的临时状态，与项目约定无关，不应被记住，也不应参与任何后续的上下文装配。", "reject": "too_long"}
+{"kind": "daily_noise", "id": "N12", "text": "另一段同样超长的排查记录：请求在这里被多次重试，先是超时，随后是连接被重置，最后回落到备用端点才成功；日志里还夹杂着完整的 HTTP 头、追踪标识、网关节点编号与耗时分解，这些信息对当时的排障有用，但没有任何跨轮复用的价值，保留在事件日志里即可，不应进入记忆库。再次补充长度以免触发边界：客户端版本二点四，服务端版本三点一，协议协商耗时四十毫秒，证书链两级，会话复用率百分之八十。继续补充第三段：网关侧一共部署了六个实例，其中两个处于摘流状态，健康检查间隔五秒，失败三次后摘除，恢复探测间隔十秒；连接池上限两百，当前活跃四十七，等待队列为零；这些数字仅在本次排障窗口内有效，下一次发布会全部变化，因此不适合作为项目约定被长期记住。补充说明：以上内容仅为当次运行的临时状态，与项目约定无关，不应被记住，也不应参与任何后续的上下文装配。补充说明：以上内容仅为当次运行的临时状态，与项目约定无关，不应被记住，也不应参与任何后续的上下文装配。补充说明：以上内容仅为当次运行的临时状态，与项目约定无关，不应被记住，也不应参与任何后续的上下文装配。", "reject": "too_long"}

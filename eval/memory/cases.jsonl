@@ -1,0 +1,20 @@
+{"id": "Q01", "family": "Menu", "phase": "eval", "sentence": "把 Menu 按钮的键盘导航改得更顺手", "historical_rounds": 2, "historical_tokens": 7028}
+{"id": "Q02", "family": "Dialog", "phase": "eval", "sentence": "Dialog 关闭后把焦点还给触发按钮", "historical_rounds": 1, "historical_tokens": 4653}
+{"id": "Q03", "family": "Listbox", "phase": "eval", "sentence": "Listbox 选项多时加一个搜索框", "historical_rounds": 1, "historical_tokens": 5995}
+{"id": "Q04", "family": "Combobox", "phase": "eval", "sentence": "Combobox 输入没有匹配项时给空状态提示", "historical_rounds": 1, "historical_tokens": 5059}
+{"id": "Q05", "family": "Switch", "phase": "eval", "sentence": "Switch 增加禁用态样式", "historical_rounds": 1, "historical_tokens": 9178}
+{"id": "Q06", "family": "RadioGroup", "phase": "eval", "sentence": "RadioGroup 支持方向键切换", "historical_rounds": 0, "historical_tokens": 19562}
+{"id": "Q07", "family": "Tabs", "phase": "eval", "sentence": "Tabs 支持手动激活模式", "historical_rounds": 2, "historical_tokens": 8240}
+{"id": "Q08", "family": "Popover", "phase": "eval", "sentence": "Popover 点击外部关闭", "historical_rounds": 0, "historical_tokens": 21222}
+{"id": "Q09", "family": "Disclosure", "phase": "eval", "sentence": "Disclosure 展开动画不要太突兀", "historical_rounds": 3, "historical_tokens": 7500}
+{"id": "Q10", "family": "Transition", "phase": "eval", "sentence": "Transition 支持减少动态效果偏好", "historical_rounds": 1, "historical_tokens": 6682}
+{"id": "Q11", "family": "Menu", "phase": "learn", "sentence": "Menu.Item 的 disabled 状态读屏要能识别", "historical_rounds": 2, "historical_tokens": 6621}
+{"id": "Q12", "family": "Listbox", "phase": "learn", "sentence": "Listbox 多选模式的选中态需要更明显", "historical_rounds": 1, "historical_tokens": 7598}
+{"id": "Q13", "family": "Dialog", "phase": "learn", "sentence": "Dialog 打开时锁定背景滚动", "historical_rounds": 1, "historical_tokens": 5417}
+{"id": "Q14", "family": "Combobox", "phase": "learn", "sentence": "Combobox 支持异步加载选项", "historical_rounds": 3, "historical_tokens": 6182}
+{"id": "Q15", "family": "Switch", "phase": "learn", "sentence": "Switch 的 label 点击也能切换", "historical_rounds": 1, "historical_tokens": 10441}
+{"id": "Q16", "family": "RadioGroup", "phase": "learn", "sentence": "RadioGroup 支持自定义渲染选项", "historical_rounds": 2, "historical_tokens": 8084}
+{"id": "Q17", "family": "Tabs", "phase": "learn", "sentence": "Tabs 的选中项在 URL 里可恢复", "historical_rounds": 3, "historical_tokens": 6329}
+{"id": "Q18", "family": "Popover", "phase": "learn", "sentence": "Popover 的箭头跟随锚点", "historical_rounds": 2, "historical_tokens": 11898}
+{"id": "Q19", "family": "Disclosure", "phase": "learn", "sentence": "Disclosure 默认展开第一项", "historical_rounds": 2, "historical_tokens": 5683}
+{"id": "Q20", "family": "Menu", "phase": "learn", "sentence": "Menu 的分组标题支持 sticky", "historical_rounds": 2, "historical_tokens": 7055}

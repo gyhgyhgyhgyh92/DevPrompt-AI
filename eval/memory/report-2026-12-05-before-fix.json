@@ -1,0 +1,379 @@
+{
+  "date": "2026-12-05",
+  "generated_at": "2026-12-05T18:56:28",
+  "model": "deepseek-flash",
+  "arms": {
+    "on": "d:\\Works\\DevPrompt AI\\.tmp\\mem-ab\\full\\arm-on",
+    "off": "d:\\Works\\DevPrompt AI\\.tmp\\mem-ab\\final\\arm-off"
+  },
+  "historical": {
+    "rounds_on": 31,
+    "rounds_off": 36,
+    "delta_pct": -13.9
+  },
+  "ab": {
+    "pairs": [
+      {
+        "id": "Q01",
+        "sentence": "把 Menu 按钮的键盘导航改得更顺手",
+        "on_rounds": 2,
+        "off_rounds": 2,
+        "on_tokens": 41819,
+        "off_tokens": 40365
+      },
+      {
+        "id": "Q02",
+        "sentence": "Dialog 关闭后把焦点还给触发按钮",
+        "on_rounds": 0,
+        "off_rounds": 1,
+        "on_tokens": 34413,
+        "off_tokens": 37353
+      },
+      {
+        "id": "Q03",
+        "sentence": "Listbox 选项多时加一个搜索框",
+        "on_rounds": 1,
+        "off_rounds": 1,
+        "on_tokens": 30602,
+        "off_tokens": 32904
+      },
+      {
+        "id": "Q04",
+        "sentence": "Combobox 输入没有匹配项时给空状态提示",
+        "on_rounds": 1,
+        "off_rounds": 3,
+        "on_tokens": 25833,
+        "off_tokens": 47243
+      },
+      {
+        "id": "Q05",
+        "sentence": "Switch 增加禁用态样式",
+        "on_rounds": 1,
+        "off_rounds": 1,
+        "on_tokens": 11296,
+        "off_tokens": 27114
+      },
+      {
+        "id": "Q06",
+        "sentence": "RadioGroup 支持方向键切换",
+        "on_rounds": 1,
+        "off_rounds": 1,
+        "on_tokens": 40223,
+        "off_tokens": 27697
+      },
+      {
+        "id": "Q07",
+        "sentence": "Tabs 支持手动激活模式",
+        "on_rounds": 0,
+        "off_rounds": 2,
+        "on_tokens": 21136,
+        "off_tokens": 40620
+      },
+      {
+        "id": "Q08",
+        "sentence": "Popover 点击外部关闭",
+        "on_rounds": 1,
+        "off_rounds": 1,
+        "on_tokens": 29657,
+        "off_tokens": 29270
+      },
+      {
+        "id": "Q09",
+        "sentence": "Disclosure 展开动画不要太突兀",
+        "on_rounds": 2,
+        "off_rounds": 2,
+        "on_tokens": 39235,
+        "off_tokens": 37427
+      },
+      {
+        "id": "Q10",
+        "sentence": "Transition 支持减少动态效果偏好",
+        "on_rounds": 2,
+        "off_rounds": 3,
+        "on_tokens": 37893,
+        "off_tokens": 37461
+      }
+    ],
+    "summary": {
+      "pairs": 10,
+      "failed": 0,
+      "rounds_on": 11,
+      "rounds_off": 17,
+      "rounds_delta": -6,
+      "rounds_delta_pct": -35.29,
+      "round_diff_median": 0.0,
+      "round_diff_mean": -0.6,
+      "wins": 4,
+      "ties": 6,
+      "losses": 0,
+      "tokens_on": 312107,
+      "tokens_off": 357454,
+      "token_diff_median": -957.5,
+      "no_clarify_on": 2,
+      "no_clarify_off": 0
+    },
+    "on_stats": {
+      "memory_enabled": true,
+      "curated": 0,
+      "memories": 41,
+      "learn_cases": 10,
+      "elapsed_s": 1159.1
+    },
+    "off_stats": {
+      "memory_enabled": false,
+      "learn_cases": 0,
+      "elapsed_s": 522.7
+    }
+  },
+  "preflight": {
+    "recall": {
+      "queries": 36,
+      "recall_at_1": 0.8056,
+      "recall_at_3": 0.9167,
+      "mrr": 0.8644,
+      "miss": 3,
+      "top1_distractor": 0
+    },
+    "promotion": {
+      "signal_promoted": 10,
+      "signal_total": 10,
+      "promotion_rate": 1.0,
+      "noise_rejected": 12,
+      "noise_total": 12,
+      "noise_reject_rate": 1.0,
+      "reasons": {
+        "origin:untrusted": 6,
+        "session_kind:cron": 4,
+        "too_long": 2
+      }
+    },
+    "preference": {
+      "cases": 12,
+      "injected": 12,
+      "injection_rate": 1.0,
+      "global_leak": 0
+    },
+    "recall_detail": [
+      {
+        "id": "C01",
+        "query": "安装依赖该用哪个包管理器",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C01",
+        "query": "怎么装第三方库",
+        "rank": 3,
+        "top1_distractor": false
+      },
+      {
+        "id": "C01",
+        "query": "依赖管理工具是什么",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C02",
+        "query": "后端 Web 框架选的是哪个",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C02",
+        "query": "HTTP 接口用什么框架写",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C02",
+        "query": "新服务该基于什么框架",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C03",
+        "query": "全局状态怎么管",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C03",
+        "query": "状态库选型是什么",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C03",
+        "query": "组件间共享数据用什么",
+        "rank": 6,
+        "top1_distractor": false
+      },
+      {
+        "id": "C04",
+        "query": "数据库地址配在哪",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C04",
+        "query": "连接信息从哪来",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C04",
+        "query": "DSN 应该怎么配",
+        "rank": 2,
+        "top1_distractor": true
+      },
+      {
+        "id": "C05",
+        "query": "接口响应格式是什么",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C05",
+        "query": "返回体长什么样",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C05",
+        "query": "前后端约定的响应结构",
+        "rank": 3,
+        "top1_distractor": false
+      },
+      {
+        "id": "C06",
+        "query": "测试框架用哪个",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C06",
+        "query": "写单测该用什么",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C06",
+        "query": "测试怎么跑",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C07",
+        "query": "日志格式要求是什么",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C07",
+        "query": "怎么打日志",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C07",
+        "query": "调试信息该输出到哪",
+        "rank": 3,
+        "top1_distractor": false
+      },
+      {
+        "id": "C08",
+        "query": "commit message 怎么写",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C08",
+        "query": "提交格式有什么要求",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C08",
+        "query": "变更记录怎么生成",
+        "rank": 4,
+        "top1_distractor": false
+      },
+      {
+        "id": "C09",
+        "query": "组件应该放哪个目录",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C09",
+        "query": "新增页面组件放哪",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C09",
+        "query": "目录结构约定是什么",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C10",
+        "query": "时间该存哪个时区",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C10",
+        "query": "时间戳格式怎么定",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C10",
+        "query": "跨时区怎么处理",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C11",
+        "query": "错误码写在哪",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C11",
+        "query": "异常编号怎么管理",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C11",
+        "query": "错误定义放在哪个文件",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C12",
+        "query": "打包结果放哪",
+        "rank": 5,
+        "top1_distractor": true
+      },
+      {
+        "id": "C12",
+        "query": "编译输出目录是什么",
+        "rank": 1,
+        "top1_distractor": false
+      },
+      {
+        "id": "C12",
+        "query": "产物要不要提交",
+        "rank": 1,
+        "top1_distractor": false
+      }
+    ],
+    "gate": {
+      "passed": true,
+      "failures": []
+    }
+  }
+}
