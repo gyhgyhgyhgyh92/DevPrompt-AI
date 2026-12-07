@@ -126,6 +126,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "template.field.none_facts_plain": "（无）",
         "template.field.history": "历史轮次",
         "template.field.none_history": "（首轮，无历史）",
+        "template.field.examples": "历史相似方案",
         "template.instruction_prefix": "请输出 JSON：",
         "template.claims_rules": (
             "claims 规则：正文里每一处文件路径、符号名、行号、样式 token 引用都要逐条声明，"
@@ -602,6 +603,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "template.field.none_facts_plain": "(none)",
         "template.field.history": "conversation_history",
         "template.field.none_history": "(first turn; no history)",
+        "template.field.examples": "similar_past_solutions",
         "template.instruction_prefix": "Output JSON only: ",
         "template.claims_rules": (
             "claims rules: every file path, symbol name, line number, and style-token "

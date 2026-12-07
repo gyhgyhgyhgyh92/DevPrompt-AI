@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from devprompt_ai.memory.pg0_process import Pg0Config, Pg0Process
+from devprompt_ai.memory.pg0_process import Pg0Config, Pg0Process, resolve_password
 
 _URI = "postgresql://devprompt:devprompt@127.0.0.1:5433/devprompt"
 
@@ -83,3 +83,31 @@ def test_external_dsn_skips_pg0(monkeypatch: pytest.MonkeyPatch) -> None:
     process = Pg0Process(Pg0Config(data_dir="D:/tmp/pg"))
 
     assert process.start() == _URI
+
+
+def test_resolve_password_generates_once(tmp_path: Any) -> None:
+    data_dir = str(tmp_path / "pg")
+
+    first = resolve_password(data_dir)
+    second = resolve_password(data_dir)
+
+    assert first == second
+    assert len(first) >= 20
+    assert (tmp_path / "pg.password").read_text(encoding="utf-8").strip() == first
+
+
+def test_resolve_password_keeps_legacy_install(tmp_path: Any) -> None:
+    data_dir = tmp_path / "pg"
+    data_dir.mkdir()
+    (data_dir / "PG_VERSION").write_text("18", encoding="utf-8")
+
+    assert resolve_password(str(data_dir)) == "devprompt"
+
+
+def test_resolve_password_prefers_saved_value(tmp_path: Any) -> None:
+    data_dir = tmp_path / "pg"
+    data_dir.mkdir()
+    (data_dir / "PG_VERSION").write_text("18", encoding="utf-8")
+    (tmp_path / "pg.password").write_text("chosen", encoding="utf-8")
+
+    assert resolve_password(str(data_dir)) == "chosen"

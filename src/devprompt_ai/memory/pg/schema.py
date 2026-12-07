@@ -15,7 +15,11 @@
 
 from __future__ import annotations
 
+import logging
+
 import asyncpg
+
+logger = logging.getLogger(__name__)
 
 #: 与 Python 侧 ``datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%fZ")`` 等价。
 NOW_SQL = """to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')"""
@@ -298,6 +302,53 @@ CREATE TABLE IF NOT EXISTS replay_nodes (
 );
 """
 
+MEMORY_RECALL_DDL = f"""
+CREATE TABLE IF NOT EXISTS memory_recall (
+  bank       TEXT NOT NULL,
+  memory_id  TEXT NOT NULL,
+  query_hash TEXT NOT NULL,
+  hits       INTEGER NOT NULL DEFAULT 1,
+  last_at    TEXT NOT NULL DEFAULT ({NOW_SQL}),
+  PRIMARY KEY (bank, memory_id, query_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_memory_recall_bank ON memory_recall (bank);
+"""
+
+#: RAG 向量表（2026-12）。单独执行：pgvector 缺失时只告警，不让应用启动失败。
+#: 不锁维度：同一 model 的维度由 ``EmbeddingClient`` 校验，不同 model 的行按
+#: ``meta->>'model'`` 过滤后互不干扰；旧库建过 ``vector(1024)`` 的就地解除 typmod。
+VECTOR_DDL = f"""
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS vector_entries (
+  namespace    TEXT NOT NULL,
+  scope        TEXT NOT NULL,
+  source_id    TEXT NOT NULL,
+  chunk_index  INTEGER NOT NULL DEFAULT 0,
+  text         TEXT NOT NULL,
+  meta         JSONB NOT NULL DEFAULT '{{}}',
+  embedding    vector NOT NULL,
+  content_hash TEXT NOT NULL,
+  updated_at   TEXT NOT NULL DEFAULT ({NOW_SQL}),
+  PRIMARY KEY (namespace, scope, source_id, chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_vector_entries_scope
+  ON vector_entries (namespace, scope, updated_at DESC);
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_attribute
+    WHERE attrelid = 'vector_entries'::regclass
+      AND attname = 'embedding'
+      AND atttypmod <> -1
+  ) THEN
+    ALTER TABLE vector_entries ALTER COLUMN embedding TYPE vector;
+  END IF;
+END $$;
+"""
+
 #: 顺序即依赖顺序：先建被引用的表，再建引用它的（当前无外键，保留顺序只为可读）。
 ALL_DDL: tuple[str, ...] = (
     SESSIONS_DDL,
@@ -315,11 +366,21 @@ ALL_DDL: tuple[str, ...] = (
     TRACE_EVENTS_DDL,
     METRICS_ALERTS_DDL,
     REPLAY_DDL,
+    MEMORY_RECALL_DDL,
 )
 
 
 async def init_schema(pool: asyncpg.Pool) -> None:
-    """建表（幂等）。单事务执行：任一语句失败则整体回滚，不留半套结构。"""
+    """建表（幂等）。单事务执行：任一语句失败则整体回滚，不留半套结构。
+
+    向量表单独一事：``CREATE EXTENSION vector`` 可能因权限或安装缺失失败，
+    此时只告警并跳过，主流程仍可启动（RAG 自动降级）。
+    """
     async with pool.acquire() as conn, conn.transaction():
         for ddl in ALL_DDL:
             await conn.execute(ddl)
+    try:
+        async with pool.acquire() as conn, conn.transaction():
+            await conn.execute(VECTOR_DDL)
+    except Exception:  # noqa: BLE001 - 向量是增强项，缺扩展不能阻断启动
+        logger.warning("rag.schema_unavailable", exc_info=True)

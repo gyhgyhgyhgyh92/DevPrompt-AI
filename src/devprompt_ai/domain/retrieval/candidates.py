@@ -18,6 +18,7 @@ F-801 真实语料预览（73/100）暴露两类缺口的通用修复：
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -627,24 +628,33 @@ class CandidateResult:
     manual_required: bool
 
 
-def reorder_by_lexicon(candidates: list[Candidate], sentence: str) -> list[Candidate]:
+def reorder_by_lexicon(
+    candidates: list[Candidate],
+    sentence: str,
+    *,
+    vector_rank: Sequence[int] = (),
+) -> list[Candidate]:
     """I1–I3 词汇重排：BM25 名次 + 符号分名次做 RRF 融合，再乘路径权重。
 
     只调整顺序，**不增不减候选**（MUST-09）；单候选或空集原样返回。
     与 build_candidates 的符号打分互补：同分多候选时用字面证据二次裁决，
     测试/文档路径在同分时让位给实现文件。
+
+    ``vector_rank``（2026-12 RAG）：候选下标的向量名次，作为第三路加入 RRF。
+    默认空序列，既有调用与测试零改动。
     """
     if len(candidates) < 2:
         return candidates
     docs = {str(i): f"{c.name} {c.signature}".strip() for i, c in enumerate(candidates)}
     bm25_rank = BM25Index(docs).search(sentence, limit=len(candidates))
     base_rank = sorted(range(len(candidates)), key=lambda i: candidates[i].score, reverse=True)
-    fused = rrf(
-        [
-            [str(i) for i in base_rank],
-            [key for key, _score in bm25_rank],
-        ]
-    )
+    rankings = [
+        [str(i) for i in base_rank],
+        [key for key, _score in bm25_rank],
+    ]
+    if vector_rank:
+        rankings.append([str(i) for i in vector_rank if 0 <= i < len(candidates)])
+    fused = rrf(rankings)
     order = sorted(
         range(len(candidates)),
         key=lambda i: fused.get(str(i), 0.0) * path_weight(candidates[i].path),

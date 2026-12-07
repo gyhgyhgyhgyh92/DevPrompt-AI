@@ -64,6 +64,9 @@ def build_user(ctx: GenerationContext, locale: Locale = DEFAULT_LOCALE) -> str:
             ctx.previous_variants or tr("template.field.none_variants", locale)
         ),
     }
+    # 历史相似方案（2026-12 RAG）：空串不注入，保证未命中时 prompt 与改造前逐字一致。
+    if ctx.examples_block.strip():
+        payload[tr("template.field.examples", locale)] = ctx.examples_block
     # 领域指令（2026-11-14）：通用域注入术语/约束/交付标准；code 域无额外指令，
     # 连占位字段都不注入——保证 code 域 prompt 与领域化改造前逐字一致。
     # visual 域按 ctx.style_id 切风格指令（2026-11-14 多模态）；非法/缺省回退通用指令。

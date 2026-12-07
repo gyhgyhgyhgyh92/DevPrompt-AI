@@ -125,14 +125,20 @@ class ContextBudget:
 
 @dataclass(frozen=True, slots=True)
 class ContextPayload:
-    """装配结果：历史块 + 记忆块 + 被裁剪的层（供 `state.truncated` 事件与测试断言）。"""
+    """装配结果：历史块 + 记忆块 + 历史示例 + 被裁剪的层（供 `state.truncated` 事件与测试断言）。"""
 
     history_block: str = ""
     memory_block: str = ""
+    #: 历史相似方案（2026-12 RAG）：单独一块，便于调用方按预算取舍。
+    examples_block: str = ""
     truncated_layers: tuple[str, ...] = ()
 
     def render(self) -> str:
-        blocks = [block for block in (self.history_block, self.memory_block) if block]
+        blocks = [
+            block
+            for block in (self.history_block, self.memory_block, self.examples_block)
+            if block
+        ]
         return "\n\n".join(blocks)
 
 

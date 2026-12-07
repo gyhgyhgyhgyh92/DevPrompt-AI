@@ -149,6 +149,7 @@ from devprompt_ai.domain.models import (
     Symbol,
     TurnRecord,
     TurnStore,
+    VectorHit,
 )
 from devprompt_ai.domain.obs.contract.trace import to_plain
 from devprompt_ai.domain.progress import (
@@ -166,6 +167,7 @@ from devprompt_ai.domain.progress import (
 )
 from devprompt_ai.domain.retrieval.candidates import (
     MAX_CANDIDATES,
+    MIN_CANDIDATES,
     build_candidates,
     reorder_by_lexicon,
 )
@@ -178,8 +180,13 @@ from devprompt_ai.domain.retrieval.locate import locate_symbol
 from devprompt_ai.domain.retrieval.paths import safe_join
 from devprompt_ai.domain.retrieval.ports import CommandRunner, FileReader, SymbolProvider
 from devprompt_ai.domain.retrieval.query_rewrite import rewrite_query, target_changed
+from devprompt_ai.domain.retrieval.vector_recall import (
+    merge_vector_candidates,
+    render_history_examples,
+)
 from devprompt_ai.domain.skills.matching import fit_skills, rank_skills, render_skills
 from devprompt_ai.domain.skills.models import Skill
+from devprompt_ai.harness.embeddings import vector_literal
 from devprompt_ai.harness.guardrails import validate_claims
 from devprompt_ai.harness.llm import LLMGenerator, reset_generation_sink, set_generation_sink
 from devprompt_ai.harness.overflow import is_context_overflow
@@ -210,6 +217,8 @@ SnapshotStatus = Literal["ask", "done", "guardrail", "running", "aborted"]
 
 #: 上一轮方案正文的注入上限（字符）。三套全文可能上万字，只带可定位的骨架。
 PREVIOUS_VARIANTS_LIMIT: int = 2000
+#: 一次巩固最多扫多少个日常层条目；记忆库是本地单用户规模，200 足够覆盖。
+DREAM_BANK_LIMIT: int = 200
 
 
 def _render_previous_variants(variants: Sequence[VariantDraft]) -> str:
@@ -445,6 +454,8 @@ class ForgeService:
         trace: Any | None = None,
         #: PostgreSQL 连接池（2026-11-30 重构）；None 时回落旧 SQLite 实现，旧测试零改动。
         pool: Any | None = None,
+        #: 召回统计端口（2026-12-06）；None 时巩固退回「文本重复」近似。
+        recall_stats: Any | None = None,
     ) -> None:
         self._cfg = cfg
         self._decider = decider
@@ -472,10 +483,32 @@ class ForgeService:
         self._recall_guard = RecallGuard()
         #: dreaming 后台任务集合：持引用防 GC，退出时统一取消
         self._background: set[asyncio.Task[Any]] = set()
+        #: 项目 → (最近一次已计数的 turn_id, 累计轮次)；进程内计数，重启归零
+        self._dream_counters: dict[str, tuple[str, int]] = {}
         #: 模型目录快照缓存（同步读取入口）；装配时由 PG 全量灌入，写入时同步更新
         self._catalog_cache: dict[tuple[str, str], tuple[list[Any], str | None]] = {}
         #: H5 token 账本；None 时不落账（旧测试零改动）
         self._token_ledger = token_ledger
+        #: 召回统计（memory_recall 表）；None 时巩固不用真实召回数据
+        self._recall_stats = recall_stats
+        #: RAG 向量检索（2026-12）：缺配置/扩展时全部为 None，链路自动回退词法
+        self._vector_store: Any | None = None
+        self._embedder: Any | None = None
+        self._symbol_indexer: Any | None = None
+        self._index_tasks: dict[str, asyncio.Task[Any]] = {}
+        self._indexed_digests: dict[str, str] = {}
+        if cfg.rag_enabled and pool is not None:
+            from devprompt_ai.harness.embeddings import EmbeddingClient
+            from devprompt_ai.harness.symbol_index import SymbolIndexer
+            from devprompt_ai.memory.pg.vector_store import PgVectorStore
+
+            self._vector_store = PgVectorStore(pool)
+            self._embedder = EmbeddingClient(cfg)
+            self._symbol_indexer = SymbolIndexer(
+                self._vector_store,
+                self._embedder,
+                max_symbols=int(cfg.rag_code_max_symbols),
+            )
         #: 阶段7 周期 checkpoint 出口：runtime 装配时注入（写 run_events），None 时跳过
         self.checkpoint_sink: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None
         #: 阶段9 委派调度：分池信号量 + 文件占位 + 去重（服务级实例，跨会话共享容量）
@@ -1117,6 +1150,8 @@ class ForgeService:
             table = await self._symbols_provider.get(project_root)
             symbols = table.symbols
             digest = table.cache_key
+            # 后台建向量索引：首轮不等待，后续轮次自然用上；失败只留日志。
+            self._schedule_symbol_index(project_root, symbols, digest)
 
         # 多轮复用（2026-11-04）：已有取证且指纹未变 → 跳过 ripgrep 与定位。
         # 指纹（符号表缓存键 = root + 全量 mtime 摘要）变了就重取，避免拿旧行号当证据。
@@ -1159,10 +1194,28 @@ class ForgeService:
         # 目标切换时用改写后的结构化 target 检索，避免指代/省略词再次落空。
         retrieval_sentence = rewritten.target if target_switched else sentence
         result = build_candidates(retrieval_sentence, symbols)
-        # I1–I3：对 ≤25 条候选做 BM25+RRF+路径权重二次排序（只调序不减候选，MUST-09）
+        # 2026-12 RAG：向量命中并入候选池，作为 RRF 的第三路；失败时 hits=[]，
+        # 行为与改造前完全一致（纯词法）。manual_required 必须重算：词法只命中
+        # 0–2 条时正是向量要补的场景，不能继续被旧标志拉去 ASKING。
+        hits = await self._code_vector_hits(project_root, retrieval_sentence)
+        merged, vector_rank, added = merge_vector_candidates(result.candidates, hits)
+        ordered = reorder_by_lexicon(
+            merged, retrieval_sentence, vector_rank=vector_rank
+        )[:MAX_CANDIDATES]
         result = dataclasses.replace(
-            result, candidates=reorder_by_lexicon(result.candidates, retrieval_sentence)
+            result,
+            candidates=ordered,
+            total_matched=result.total_matched + added,
+            manual_required=result.manual_required and len(ordered) < MIN_CANDIDATES,
         )
+        if hits:
+            emit(
+                "rag.vector_recall",
+                hits=len(hits),
+                added=added,
+                kept=len(ordered),
+                request_id=request_id,
+            )
         await _notify(
             session,
             progress,
@@ -1236,6 +1289,187 @@ class ForgeService:
         session.data["facts_mtime_digest"] = digest
         await self._refresh_facts_summary(session)
         return True
+
+    async def _code_vector_hits(self, project_root: str, sentence: str) -> list[VectorHit]:
+        """代码符号卡向量召回；未配置/失败一律返回空（调用方走纯词法）。"""
+        if (
+            self._vector_store is None
+            or self._embedder is None
+            or not self._cfg.rag_code_enabled
+            or not project_root.strip()
+            or not sentence.strip()
+        ):
+            return []
+        vector = await self._embedder.embed_one(sentence)
+        if vector is None:
+            return []
+        try:
+            return await self._vector_store.search(
+                "code",
+                project_root,
+                vector,
+                limit=20,
+                min_score=float(self._cfg.rag_code_min_score),
+                model=self._embedder.model,
+            )
+        except Exception:  # noqa: BLE001 - 向量是增强项，失败回退词法
+            logger.warning("rag.vector_recall_failed", exc_info=True)
+            return []
+
+    def _schedule_symbol_index(
+        self, project_root: str, symbols: list[Symbol], digest: str
+    ) -> None:
+        """按符号表指纹去重，后台建索引；首轮检索不等待。"""
+        if (
+            self._symbol_indexer is None
+            or self._embedder is None
+            or not self._embedder.available
+            or not self._cfg.rag_code_enabled
+            or not project_root.strip()
+            or not digest
+        ):
+            return
+        if self._indexed_digests.get(project_root) == digest:
+            return
+        running = self._index_tasks.get(project_root)
+        if running is not None and not running.done():
+            return
+        task = asyncio.create_task(self._run_symbol_index(project_root, symbols, digest))
+        self._index_tasks[project_root] = task
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+        task.add_done_callback(lambda _task, key=project_root: self._index_tasks.pop(key, None))
+
+    async def _run_symbol_index(
+        self, project_root: str, symbols: list[Symbol], digest: str
+    ) -> None:
+        assert self._symbol_indexer is not None
+        try:
+            report = await self._symbol_indexer.ensure(project_root, symbols)
+        except Exception:  # noqa: BLE001 - 后台旁路，失败不影响检索
+            logger.warning("rag.code_index_failed", exc_info=True)
+            return
+        if not report.failed:
+            self._indexed_digests[project_root] = digest
+        logger.info(
+            "rag.code_indexed",
+            extra={
+                "project": project_root,
+                "total": report.total,
+                "embedded": report.embedded,
+                "deleted": report.deleted,
+                "failed": report.failed,
+            },
+        )
+
+    async def _history_examples(self, session: FlowSession) -> str:
+        """召回同项目历史相似方案；失败/未配置返回空串。"""
+        if (
+            self._vector_store is None
+            or self._embedder is None
+            or not self._cfg.rag_history_enabled
+        ):
+            return ""
+        project_root = str(session.data.get("project_root", "")).strip()
+        sentence = str(session.data.get("sentence", "")).strip()
+        if not project_root or not sentence:
+            return ""
+        vector = await self._embedder.embed_one(sentence)
+        if vector is None:
+            return ""
+        top_k = max(1, int(self._cfg.rag_history_top_k))
+        try:
+            hits = await self._vector_store.search(
+                "turn",
+                project_root,
+                vector,
+                limit=top_k * 5,
+                min_score=float(self._cfg.rag_history_min_score),
+                model=self._embedder.model,
+            )
+        except Exception:  # noqa: BLE001 - 历史示例是增强项
+            logger.warning("rag.history_recall_failed", exc_info=True)
+            return ""
+        filtered = [
+            hit
+            for hit in hits
+            if str(hit.meta.get("session_id", "")) != session.session_id
+        ][:top_k]
+        block = render_history_examples(filtered)
+        if block:
+            emit(
+                "rag.history_injected",
+                count=len(filtered),
+                chars=len(block),
+                request_id=str(session.data.get("last_request_id", "")),
+            )
+        return block
+
+    def _schedule_turn_example(self, session: FlowSession, variant: dict[str, Any]) -> None:
+        """成功交付轮次写向量库；后台执行，不拖慢收尾。"""
+        if (
+            self._vector_store is None
+            or self._embedder is None
+            or not self._embedder.available
+            or not self._cfg.rag_history_enabled
+        ):
+            return
+        if FlowState(session.state) is not FlowState.DONE:
+            return
+        project_root = str(session.data.get("project_root", "")).strip()
+        turn_id = str(session.data.get("current_turn_id", "")).strip()
+        if not project_root or not turn_id:
+            return
+        task = asyncio.create_task(
+            self._index_turn_example(session, variant, project_root, turn_id)
+        )
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _index_turn_example(
+        self,
+        session: FlowSession,
+        variant: dict[str, Any],
+        project_root: str,
+        turn_id: str,
+    ) -> None:
+        assert self._vector_store is not None
+        assert self._embedder is not None
+        try:
+            sentence = str(session.data.get("sentence", "")).strip()
+            summary = summary_from_turn(session.data)
+            title = str(variant.get("title", "")).strip()
+            body = str(variant.get("body", "")).strip()
+            text = "\n".join(
+                part
+                for part in (sentence, str(summary.get("conclusion", "")), title)
+                if part
+            ).strip()[:4000]
+            if not text:
+                return
+            vector = await self._embedder.embed_one(text)
+            if vector is None:
+                return
+            meta = {
+                "session_id": session.session_id,
+                "turn_index": int(session.data.get("turn_index", 0) or 0),
+                "title": title,
+                "body_excerpt": body[:600],
+                "sentence": sentence,
+                "model": self._embedder.model,
+            }
+            await self._vector_store.upsert_many(
+                "turn",
+                project_root,
+                [(turn_id, text, meta, sha256_hex(text), vector_literal(vector))],
+            )
+            emit(
+                "rag.history_indexed",
+                turn=turn_id,
+                request_id=str(session.data.get("last_request_id", "")),
+            )
+        except Exception:  # noqa: BLE001 - 旁路失败不影响交付
+            logger.warning("rag.history_index_failed", exc_info=True)
 
     async def _check_evidence_freshness(
         self, session: FlowSession, *, request_id: str, stage: str
@@ -3218,6 +3452,7 @@ class ForgeService:
             skill_block=await self._skill_block(
                 str(session.data.get("sentence", "")), self._domain_id(session)
             ),
+            examples_block=context_payload.examples_block,
         )
 
     async def _generate_single_guarded(
@@ -3241,6 +3476,18 @@ class ForgeService:
         shrunk = await self._generation_context(session, shrink=True)
         return await self._generator.generate_single(shrunk, locale, fallback=fallback)
 
+    def _history_messages(self, session: FlowSession) -> tuple[tuple[str, str], ...]:
+        """回答路径的最近一轮对话；生成路径仍用压缩摘要，避免重发整段历史。"""
+        memory = TurnMemory.from_payload(session.data.get("turn_memory"))
+        sentence = memory.sentence.strip()
+        if not sentence or not memory.variants:
+            return ()
+        variant = memory.variants[0]
+        answer = "\n".join(
+            part for part in (variant.title.strip(), variant.body.strip()[:1200]) if part
+        )
+        return (("user", sentence), ("assistant", answer)) if answer else ()
+
     async def _answer_guarded(
         self,
         session: FlowSession,
@@ -3252,8 +3499,11 @@ class ForgeService:
         回答轮同样依赖 ``history_block`` 与上一轮方案正文；窗口调小后若不压缩，
         会以未分类异常中断整轮（2026-11-10）。
         """
+        history = self._history_messages(session)
         try:
-            return await self._generator.answer(ctx, locale)
+            return await self._generator.answer(
+                ctx.model_copy(update={"history_messages": history}), locale
+            )
         except Exception as exc:
             if not is_context_overflow(exc):
                 raise
@@ -3262,7 +3512,9 @@ class ForgeService:
             request_id=str(session.data.get("last_request_id", "")),
         )
         shrunk = await self._generation_context(session, shrink=True)
-        return await self._generator.answer(shrunk, locale)
+        return await self._generator.answer(
+            shrunk.model_copy(update={"history_messages": history}), locale
+        )
 
     async def _act_generate(
         self, session: FlowSession, *, progress: ProgressSink | None = None
@@ -3656,6 +3908,9 @@ class ForgeService:
             notes.extend(note.render() for note in await self._notes.recall_style())
             # 登记注入片段：dreaming 写回前据此丢弃回声
             self._recall_guard.remember_injected(notes)
+        # 历史相似方案（2026-12 RAG）：同项目、成功交付、跨会话召回；空串不注入。
+        # 超窗重发（shrink）时丢弃：示例是可选增强，不能挤占最小充分证据。
+        examples_block = "" if shrink else await self._history_examples(session)
         # 消息级压缩（2026-11-19）：在用户边界对工具/取证文本做内容级折叠。
         # 只替换 content 字符串，不动数组结构——恢复时无需对齐索引。
         facts_summary_raw = str(session.data.get("facts_summary", "") or "")
@@ -3682,6 +3937,7 @@ class ForgeService:
             _render_previous_variants(
                 TurnMemory.from_payload(session.data.get("turn_memory")).variants
             ),
+            examples_block,
         )
         estimated = (
             estimate_ctx_tokens(current.render())
@@ -3728,6 +3984,8 @@ class ForgeService:
             ledger_block=self._render_ledger(session),
             delta_block=self._render_context_delta(session),
         )
+        if examples_block:
+            payload = dataclasses.replace(payload, examples_block=examples_block)
         # B13/B14：历史被压缩时把权威块重新注入消息尾部（与摘要冲突以本块为准）
         compacted = tuple(t for t in payload.truncated_layers if t.startswith("compacted:"))
         if compacted:
@@ -3828,8 +4086,9 @@ class ForgeService:
     def _render_context_delta(self, session: FlowSession) -> str:
         """B1–B4 增量附录：只下发本轮变动的上下文块，无变动时自闭合。
 
-        shortcut: 每次 LLM 调用都是无状态单发，增量只作「自上次以来的变化」提示，
-        缺内容时仍以完整历史为准；会话改为携带消息历史后再改成真正的增量替换。
+        设计决定（2026-12-07）：生成/决策调用保持无状态单发，历史由压缩摘要承载，
+        增量只作「自上次以来的变化」提示；整段重发会让长会话 token 与前缀缓存
+        命中同时退化。回答路径另走 messages（见 ``_history_messages``）。
         """
         if not self._cfg.context_layers_enabled:
             return ""
@@ -3999,6 +4258,8 @@ class ForgeService:
                 summary=summary_from_turn(session.data),
                 usage={"llm_tokens": int(session.data.get("cost_llm_tokens", 0))},
             )
+            if isinstance(variant, dict) and variant.get("title"):
+                self._schedule_turn_example(session, variant)
         except Exception:  # noqa: BLE001 - 回填是旁路，读路径仍有 payload 兜底
             logger.warning("turn.finish_failed", exc_info=True)
         if self._notes is not None:
@@ -4142,44 +4403,56 @@ class ForgeService:
         return self._pool
 
     def _schedule_dream(self, session: FlowSession) -> None:
-        """每 N 轮在后台跑一次 dreaming；失败静默，不拖慢收尾。"""
-        if self._memory is None or self._turns is None:
+        """每次会话收尾都过一遍：项目累计轮次达到间隔才在后台巩固一次。
+
+        不再看 ``turn_index``——那个值只在开新一轮时递增，一问一答的会话永远轮不到。
+        失败静默，不拖慢收尾。
+        """
+        if self._memory is None:
             return
         interval = int(self._cfg.memory_dream_interval or 0)
-        index = int(session.data.get("turn_index", 0) or 0)
-        if interval <= 0 or index <= 0 or index % interval != 0:
+        project_root = str(session.data.get("project_root", ""))
+        turn_id = str(session.data.get("current_turn_id", ""))
+        if not advance_dream_counter(self._dream_counters, project_root, turn_id, interval):
             return
         task = asyncio.create_task(self._dream(session))
         self._background.add(task)
         task.add_done_callback(self._background.discard)
 
     async def _dream(self, session: FlowSession) -> None:
-        from devprompt_ai.domain.memory.banks import project_bank
-        from devprompt_ai.domain.memory.dreaming import DreamingEngine
+        """巩固日常层：只晋升「真的被反复召回」的条目。
 
-        assert self._turns is not None and self._memory is not None
+        素材来自记忆库本身（不是本轮对话），判定来自 ``memory_recall`` 的真实注入
+        统计（召回次数 + 不同问法数）。没被召回过的条目 recall=0，一律不晋升。
+        """
+        from devprompt_ai.domain.memory.banks import project_bank
+        from devprompt_ai.domain.memory.dreaming import CURATED_TAG, DreamingEngine
+        from devprompt_ai.domain.memory.gates import normalize_text
+
+        assert self._memory is not None
+        bank = project_bank(str(session.data.get("project_root", "")))
         try:
-            records = await self._turns.list_for_session(session.session_id)
+            hits = await self._memory.alist(bank, limit=DREAM_BANK_LIMIT)
         except Exception:  # noqa: BLE001 - 后台旁路，读失败就当没有素材
             return
-        texts: list[str] = []
-        for record in records[-20:]:
-            texts.append(record.input)
-            summary = record.summary if isinstance(record.summary, dict) else {}
-            texts.extend(
-                str(summary.get(key, ""))
-                for key in ("target", "conclusion", "decision", "reply")
-                if summary.get(key)
-            )
-        # 召回环防护：注入过大模型的片段不再作为新记忆素材
-        texts = [text for text in texts if text.strip() and not self._recall_guard.is_echo(text)]
-        if not texts:
+        daily = [
+            hit
+            for hit in hits
+            if CURATED_TAG not in hit.tags
+            and hit.text.strip()
+            and not self._recall_guard.is_echo(hit.text)
+        ]
+        if not daily:
             return
+        stats = await self._recall_stats.load(bank) if self._recall_stats is not None else {}
+        text_stats = {
+            normalize_text(hit.text): stats[hit.memory_id]
+            for hit in daily
+            if hit.memory_id in stats
+        }
         try:
             report = await DreamingEngine(self._memory).run(
-                project_bank(str(session.data.get("project_root", ""))),
-                texts,
-                session_ids=(session.session_id,),
+                bank, [hit.text for hit in daily], stats=text_stats
             )
         except Exception:  # noqa: BLE001 - 后台旁路，任何异常都不影响主流程
             logger.warning("memory.dream_failed", exc_info=True)
@@ -4314,6 +4587,24 @@ def _data_dir(cfg: AppConfig) -> str:
     return os.path.expanduser(str(cfg.data_dir))
 
 
+def advance_dream_counter(
+    counters: dict[str, tuple[str, int]], project_root: str, turn_id: str, interval: int
+) -> bool:
+    """会话收尾时推进项目计数；达到间隔返回 True（该巩固一次）。
+
+    同一 turn 可能收尾多次（ASK 一次、DONE 一次），用 ``turn_id`` 去重。
+    计数进程内维护：重启后从 0 开始，代价是头 N 轮不巩固，不影响正确性。
+    """
+    if interval <= 0:
+        return False
+    last_turn, count = counters.get(project_root, ("", 0))
+    if turn_id and turn_id == last_turn:
+        return False
+    count += 1
+    counters[project_root] = (turn_id, count)
+    return count % interval == 0
+
+
 def _pg_data_dir(cfg: AppConfig) -> str:
     """内嵌 PostgreSQL 的数据目录。
 
@@ -4408,13 +4699,14 @@ async def build_default(cfg: AppConfig) -> ForgeService:
     )
     from devprompt_ai.harness.output_store import cleanup as cleanup_raw_outputs
     from devprompt_ai.memory.pg.pool import create_pool
+    from devprompt_ai.memory.pg.recall_stats import PgRecallStats
     from devprompt_ai.memory.pg.routing_stats import PgRoutingStats
     from devprompt_ai.memory.pg.schema import init_schema
     from devprompt_ai.memory.pg.session_store import PgSessionStore
     from devprompt_ai.memory.pg.startup_safety import run_startup_safety_check
     from devprompt_ai.memory.pg.token_ledger import PgTokenLedger
     from devprompt_ai.memory.pg.turn_store import PgTurnStore
-    from devprompt_ai.memory.pg0_process import Pg0Config, Pg0Process
+    from devprompt_ai.memory.pg0_process import Pg0Config, Pg0Process, resolve_password
     from devprompt_ai.obs import registry as obs_registry
 
     # C3：清掉上一进程遗留的超时工件（内容已在卡片指针过期后无意义）
@@ -4422,7 +4714,8 @@ async def build_default(cfg: AppConfig) -> ForgeService:
 
     # 存储（2026-11-30）：PostgreSQL 唯一后端。pg0 起不来是硬失败——
     # SQLite 实现已删除，回落路径不存在，继续启动只会在第一次读写时崩。
-    db_process = Pg0Process(Pg0Config(data_dir=_pg_data_dir(cfg)))
+    pg_dir = _pg_data_dir(cfg)
+    db_process = Pg0Process(Pg0Config(data_dir=pg_dir, password=resolve_password(pg_dir)))
     business_dsn = db_process.start()
     pool = await create_pool(business_dsn)
     await init_schema(pool)
@@ -4430,6 +4723,7 @@ async def build_default(cfg: AppConfig) -> ForgeService:
     await run_startup_safety_check(pool)
 
     memory, hindsight_process = await _start_memory(cfg, business_dsn)
+    recall_stats = PgRecallStats(pool) if memory is not None else None
 
     from devprompt_ai.memory.pg.migrate_from_sqlite import auto_migrate
 
@@ -4461,11 +4755,12 @@ async def build_default(cfg: AppConfig) -> ForgeService:
         ),
         catalog_fetcher=OpenAIModelsFetcher(),
         turns=turns,
-        notes=MemoryProjectNotes(memory) if memory is not None else None,
+        notes=(MemoryProjectNotes(memory, stats=recall_stats) if memory is not None else None),
         memory=memory,
         token_ledger=ledger,
         trace=obs.collector,
         pool=pool,
+        recall_stats=recall_stats,
     )
     service.obs = obs
     # 目录快照进进程内缓存：effective_window 等同步入口不再触库

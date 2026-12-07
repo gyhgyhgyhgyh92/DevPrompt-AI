@@ -48,9 +48,13 @@ def _flag(tags: tuple[str, ...], prefix: str) -> str:
 class MemoryProjectNotes:
     """``ProjectNoteStore`` 协议的记忆层实现（有损检索：文本 + 标签）。"""
 
-    def __init__(self, memory: MemoryPort, *, max_tokens: int = 800) -> None:
+    def __init__(
+        self, memory: MemoryPort, *, max_tokens: int = 800, stats: Any | None = None
+    ) -> None:
         self._memory = memory
         self._max_tokens = max_tokens
+        #: 召回统计端口（PgRecallStats）；None 时只召回不记账。
+        self._stats = stats
 
     async def upsert(self, note: ProjectNote) -> None:
         await self._memory.aretain(
@@ -102,17 +106,24 @@ class MemoryProjectNotes:
         self, project_root: str, *, target_key: str = "", limit: int = 5
     ) -> list[ProjectNote]:
         """语义召回；结果按 ``note`` 标签过滤，条数截到 ``limit``。"""
-        hits = await self._memory.arecall(
-            project_bank(project_root),
-            target_key or _FALLBACK_QUERY,
-            max_tokens=self._max_tokens,
-        )
+        bank = project_bank(project_root)
+        query = target_key or _FALLBACK_QUERY
+        hits = await self._memory.arecall(bank, query, max_tokens=self._max_tokens)
+        await self._record(bank, query, hits, limit)
         return self._to_notes(project_root, hits, limit)
 
     async def recall_style(self, *, limit: int = 2, max_tokens: int = 200) -> list[ProjectNote]:
         """全局桶的回答风格（跨项目复用）；与项目记忆分两次召回，互不挤占。"""
         hits = await self._memory.arecall(GLOBAL_BANK, _STYLE_QUERY, max_tokens=max_tokens)
+        await self._record(GLOBAL_BANK, _STYLE_QUERY, hits, limit)
         return self._to_notes("", hits, limit)
+
+    async def _record(self, bank: str, query: str, hits: list[MemoryHit], limit: int) -> None:
+        """只记真正会被注入的那几条（带 note 标签且在前 limit 内）。"""
+        if self._stats is None:
+            return
+        injected = [hit.memory_id for hit in hits if NOTE_TAG in hit.tags][:limit]
+        await self._stats.record(bank, query, injected)
 
     @staticmethod
     def _to_notes(project_root: str, hits: list[MemoryHit], limit: int) -> list[ProjectNote]:

@@ -8,7 +8,7 @@ from typing import Any, Generic, Literal, Protocol, TypeVar
 T = TypeVar("T")
 
 SymbolKind = Literal["function", "class", "variable", "other"]
-CandidateSource = Literal["symbol", "path"]
+CandidateSource = Literal["symbol", "path", "vector"]
 FactKey = Literal[
     "target_file_exists",
     "symbol_in_file",
@@ -49,6 +49,20 @@ class Candidate:
     score: float
     source: CandidateSource
     signature: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class VectorHit:
+    """向量检索命中的一条原始记录（存储层 → 领域层的唯一形状）。
+
+    ``meta`` 由写入方定义：代码符号存 name/path/line/kind/signature/model，
+    历史轮次存 session_id/turn_index/title/body_excerpt/model。
+    """
+
+    source_id: str
+    text: str
+    score: float
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

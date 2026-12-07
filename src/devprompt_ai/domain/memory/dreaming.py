@@ -1,21 +1,17 @@
 """Dreaming 三阶段（2026-11-30）：把日常层记忆熬成长期层（curated）。
 
 - **light**：按归一化文本分桶去重，统计出现次数与会话数；
-- **rem**：对分桶结果做一次 ``areflect`` 主题归纳；
-- **deep**：过 ``gates`` 的桶写入 curated；归纳文本只在有桶通过时一并写入，
-  避免「凭空生成的总结」污染长期层。
+- **rem**：主题归纳。2026-12-06 起 **不再落库**——归纳是模型自述，会绕过门禁
+  直进长期层，实测晋升出来的多是「记忆中没有 XX 记录」这类自指内容；
+- **deep**：过 ``gates`` 的桶写入 curated。
 
-失败回落：``areflect`` 失败或返回空串时，deep 仍按 append-only 写入通过门禁的桶，
-归纳这一步只是增强，不是前置条件。
-
-``recall_count`` / ``unique_queries`` 用「出现次数 / 不同会话数」近似——当前没有
-持久化召回统计，这是可接受的最小实现。
-``shortcut: 用会话数近似问法多样性, 接入真实召回统计后替换``
+``recall_count`` / ``unique_queries`` 优先取 ``memory_recall`` 的真实注入统计（调用方
+经 ``stats`` 传入）；未提供时才退回「出现次数 / 不同会话数」——后者对自由文本几乎
+不成立，仅作为无统计源时的降级。
 """
 
 from __future__ import annotations
 
-import contextlib
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -46,8 +42,13 @@ def bucket_candidates(
     origin: Origin,
     session_kind: SessionKind,
     session_ids: Sequence[str] = (),
+    stats: dict[str, tuple[int, int]] | None = None,
 ) -> list[MemoryCandidate]:
-    """light：归一化去重 + 计数 → 候选列表（按出现次数降序）。"""
+    """light：归一化去重 + 计数 → 候选列表（按出现次数降序）。
+
+    ``stats`` 是「文本 → (召回次数, 不同问法数)」的真实注入统计。给了就按它判，
+    没给才退回「文本出现次数 / 会话数」的旧近似——后者对自由文本几乎不成立。
+    """
     counts: dict[str, int] = defaultdict(int)
     originals: dict[str, str] = {}
     for text in texts:
@@ -62,21 +63,25 @@ def bucket_candidates(
     ordered = sorted(counts.items(), key=lambda pair: pair[1], reverse=True)[:MAX_BUCKETS]
     candidates: list[MemoryCandidate] = []
     for key, count in ordered:
+        recall_count, unique_queries = count, min(count, unique_sessions)
+        if stats is not None:
+            # 有真实统计时以它为准：没被召回过就是 0，不再拿「写了多少遍」凑数
+            recall_count, unique_queries = stats.get(key, (0, 0))
         candidates.append(
             MemoryCandidate(
                 text=originals[key],
                 origin=origin,
                 session_kind=session_kind,
-                score=min(1.0, count / 3),
-                recall_count=count,
-                unique_queries=min(count, unique_sessions),
+                score=min(1.0, recall_count / 3),
+                recall_count=recall_count,
+                unique_queries=unique_queries,
             )
         )
     return candidates
 
 
 class DreamingEngine:
-    """按「分桶 → 归纳 → 门禁」顺序推进；所有存储失败只降级，不抛给调用方。"""
+    """按「分桶 → 门禁 → 写入」推进；所有存储失败只降级，不抛给调用方。"""
 
     def __init__(self, memory: MemoryPort) -> None:
         self._memory = memory
@@ -89,9 +94,14 @@ class DreamingEngine:
         origin: Origin = Origin.AGENT,
         session_kind: SessionKind = SessionKind.INTERACTIVE,
         session_ids: Sequence[str] = (),
+        stats: dict[str, tuple[int, int]] | None = None,
     ) -> DreamReport:
         candidates = bucket_candidates(
-            texts, origin=origin, session_kind=session_kind, session_ids=session_ids
+            texts,
+            origin=origin,
+            session_kind=session_kind,
+            session_ids=session_ids,
+            stats=stats,
         )
         if not candidates:
             return DreamReport()
@@ -105,35 +115,17 @@ class DreamingEngine:
             else:
                 skipped[reason] += 1
 
-        reflected = False
         remembered_texts: set[str] = set()
         if promotable:
-            insight = ""
-            # 归纳失败回落 append-only，不阻断晋升
-            with contextlib.suppress(Exception):
-                insight = await self._memory.areflect(
-                    bank, "归纳这些反复出现的项目事实：\n" + "\n".join(c.text for c in promotable)
-                )
-            reflected = bool(insight.strip())
             for candidate in promotable:
                 if await self._memory.aretain(bank, candidate, tags=(CURATED_TAG,)):
                     remembered_texts.add(normalize_text(candidate.text))
-            if insight.strip():
-                best = promotable[0]
-                insight_candidate = MemoryCandidate(
-                    text=insight.strip()[:400],
-                    origin=origin,
-                    session_kind=session_kind,
-                    score=best.score,
-                    recall_count=best.recall_count,
-                    unique_queries=best.unique_queries,
-                    tags=(CURATED_TAG, "dream:insight"),
-                )
-                await self._memory.aretain(bank, insight_candidate, tags=(CURATED_TAG,))
 
         return DreamReport(
             buckets=len(candidates),
             promoted=len(remembered_texts),
             skipped=dict(skipped),
-            reflected=reflected,
+            # 不再写入 areflect 归纳（2026-12-06）：它是模型自述，绕过门禁直进长期层，
+            # 实测晋升出来的多是「记忆中没有 XX 记录」这类自指内容，反而污染召回。
+            reflected=False,
         )

@@ -11,9 +11,9 @@ from typing import Any
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.memory.banks import project_bank
 from devprompt_ai.domain.memory.ports import MemoryHit
-from devprompt_ai.domain.models import FlowSession, ProjectNote
+from devprompt_ai.domain.models import FlowSession, ProjectNote, SessionSummary
 from devprompt_ai.harness.process import SymbolTableProvider
-from devprompt_ai.service import ForgeService
+from devprompt_ai.service import ForgeService, advance_dream_counter
 from test_service import (
     FakeDecider,
     FakeGenerator,
@@ -167,3 +167,40 @@ async def test_memory_admin_is_noop_when_disabled() -> None:
     assert await svc.list_memories("D:/repo") == []
     assert await svc.forget_memory("D:/repo", "m1") is False
     assert await svc.forget_session_memory("D:/repo", "s1") == 0
+
+
+def _summary(session_id: str, project_root: str) -> SessionSummary:
+    return SessionSummary(
+        session_id=session_id,
+        state="DONE",
+        project="repo",
+        updated_at="2026-12-05T00:00:00",
+        project_root=project_root,
+    )
+
+
+def test_dream_counter_fires_on_interval_per_project() -> None:
+    counters: dict[str, tuple[str, int]] = {}
+    fired = [advance_dream_counter(counters, "D:/repo", f"t{i}", 3) for i in range(1, 7)]
+    assert fired == [False, False, True, False, False, True]
+
+
+def test_dream_counter_ignores_repeat_finish_of_same_turn() -> None:
+    # 同一 turn 会因 ASK 与 DONE 各收尾一次，只应计一次
+    counters: dict[str, tuple[str, int]] = {}
+    assert advance_dream_counter(counters, "D:/repo", "t1", 2) is False
+    assert advance_dream_counter(counters, "D:/repo", "t1", 2) is False
+    assert advance_dream_counter(counters, "D:/repo", "t2", 2) is True
+
+
+def test_dream_counter_keeps_projects_independent() -> None:
+    counters: dict[str, tuple[str, int]] = {}
+    advance_dream_counter(counters, "D:/a", "t1", 2)
+    assert advance_dream_counter(counters, "D:/b", "t1", 2) is False
+    assert advance_dream_counter(counters, "D:/a", "t2", 2) is True
+
+
+def test_dream_counter_disabled_when_interval_zero() -> None:
+    counters: dict[str, tuple[str, int]] = {}
+    assert all(advance_dream_counter(counters, "D:/repo", f"t{i}", 0) is False for i in range(5))
+    assert counters == {}

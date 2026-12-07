@@ -28,6 +28,7 @@ from devprompt_ai.domain.models import (
     Symbol,
     TurnRecord,
     TurnStore,
+    VectorHit,
 )
 from devprompt_ai.domain.progress import ActionInfo, ProgressEvent, ProgressSink
 from devprompt_ai.obs.memory_stores import MemoryTurnStore
@@ -1369,3 +1370,95 @@ def test_account_usage_aggregates_all_fields() -> None:
 
     svc._account_usage(session)
     assert session.data["cost_llm_tokens"] == 30, "取用即清零，二次调用不得重复入账"
+
+
+class _RagEmbedder:
+    available = True
+    model = "fake"
+
+    async def embed_one(self, text: str) -> list[float]:
+        return [1.0, 0.0]
+
+
+class _RagStore:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def search(
+        self,
+        namespace: str,
+        scope: str,
+        embedding: list[float],
+        **kwargs: Any,
+    ) -> list[VectorHit]:
+        self.calls.append((namespace, scope, dict(kwargs)))
+        if namespace == "code":
+            return [
+                VectorHit(
+                    source_id="src/ui/button.tsx#SubmitButton",
+                    text="SubmitButton",
+                    score=0.9,
+                    meta={
+                        "name": "SubmitButton",
+                        "path": "src/ui/button.tsx",
+                        "line": 10,
+                        "signature": "()",
+                    },
+                )
+            ]
+        return [
+            VectorHit(
+                source_id="t-old",
+                text="旧需求",
+                score=0.9,
+                meta={
+                    "session_id": "other",
+                    "sentence": "旧需求",
+                    "turn_index": 0,
+                    "title": "旧方案",
+                    "body_excerpt": "旧正文",
+                },
+            ),
+            VectorHit(
+                source_id="t-current",
+                text="当前需求",
+                score=0.95,
+                meta={
+                    "session_id": "current",
+                    "sentence": "当前需求",
+                    "turn_index": 1,
+                    "title": "当前方案",
+                    "body_excerpt": "当前正文",
+                },
+            ),
+        ]
+
+
+async def test_code_vector_hits_uses_code_namespace() -> None:
+    svc, _ = _service()
+    store = _RagStore()
+    svc._vector_store = store
+    svc._embedder = _RagEmbedder()
+
+    hits = await svc._code_vector_hits("/project", "把提交按钮改成橙色")
+
+    assert hits[0].meta["name"] == "SubmitButton"
+    assert store.calls[0][0] == "code"
+    assert store.calls[0][1] == "/project"
+
+
+async def test_history_examples_excludes_current_session() -> None:
+    svc, _ = _service()
+    svc._vector_store = _RagStore()
+    svc._embedder = _RagEmbedder()
+    session = FlowSession(
+        session_id="current",
+        user_id="local",
+        state="DONE",
+        data={"sentence": "把提交按钮改成橙色", "project_root": "/project"},
+    )
+
+    block = await svc._history_examples(session)
+
+    assert "旧方案" in block
+    assert "当前方案" not in block

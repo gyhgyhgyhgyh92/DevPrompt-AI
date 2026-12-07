@@ -10,12 +10,17 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import secrets
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
+
+logger = logging.getLogger(__name__)
 
 #: 业务库名（Hindsight 用另一个库名 ``hindsight``，同实例不同库）。
 DEFAULT_DATABASE = "devprompt"
@@ -25,10 +30,43 @@ HINDSIGHT_DATABASE = "hindsight"
 
 _ENV_DSN = "DEVPROMPT_DATABASE_URL"
 
-# shortcut: 固定口令 + 仅监听 127.0.0.1。单机单用户工具可接受；
-# 若将来允许多用户共用同一实例，必须改为按安装随机生成并持久化。
+#: 仍只监听 127.0.0.1；口令在全新安装时随机生成并落盘（见 ``resolve_password``）。
 _DEFAULT_USER = "devprompt"
 _DEFAULT_PASSWORD = "devprompt"
+_PASSWORD_SUFFIX = ".password"
+
+
+def resolve_password(data_dir: str) -> str:
+    """返回内嵌实例的口令，首次安装随机生成并持久化。
+
+    pg0 没有改密接口：集群一旦初始化，换口令就直接连不上。因此只在目录为空
+    （全新安装）时随机化；既有集群沿用旧默认口令并写盘固定，避免升级锁死。
+    口令文件放在 ``data_dir + ".password"``——不能放进集群目录，initdb 要求空目录。
+    """
+    path = Path(f"{data_dir}{_PASSWORD_SUFFIX}")
+    try:
+        existing = path.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    except FileNotFoundError:
+        pass
+    legacy = (Path(data_dir) / "PG_VERSION").exists()
+    password = _DEFAULT_PASSWORD if legacy else secrets.token_urlsafe(24)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        existing = path.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+        descriptor = os.open(path, os.O_WRONLY | os.O_TRUNC)
+    except OSError:
+        # 落不了盘就不能用随机口令：下次启动读不回来会永久失联。
+        logger.warning("pg.password_persist_failed", exc_info=True)
+        return _DEFAULT_PASSWORD
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(password)
+    return password
 
 
 @dataclass(frozen=True, slots=True)

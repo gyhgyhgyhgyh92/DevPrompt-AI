@@ -49,6 +49,10 @@ class GenerationContext(BaseModel):
     #: 图生图参考图（2026-11-14 多模态）：base64 data URL，仅 visual 域消费；
     #: 生成层据此构造多模态消息（上限/格式由请求契约层校验）。
     images: tuple[str, ...] = ()
+    #: 历史相似方案（2026-12 RAG）：同项目成功交付轮次的 few-shot 块；空串不注入。
+    examples_block: str = ""
+    #: 最近对话（2026-12）：role/content 二元组，仅回答路径下发；空 = 无状态单发。
+    history_messages: tuple[tuple[str, str], ...] = ()
 
 
 ClaimKind: TypeAlias = Literal["file", "symbol", "token", "line", "absence"]

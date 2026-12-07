@@ -205,10 +205,31 @@ class AppConfig(BaseSettings):
     memory_llm_api_key: str = ""
     memory_llm_model: str = ""
     memory_llm_provider: str = "openai"
-    #: 每轮收尾后的 dreaming 轮换间隔（轮数）；0 = 关闭自动 dreaming。
+    #: 同一项目累计完成这么多轮后，后台跑一次 dreaming；0 = 关闭自动 dreaming。
     memory_dream_interval: int = 10
     #: HuggingFace 镜像（嵌入模型/分词器下载）；置空则用用户环境的 HF_ENDPOINT。
     memory_hf_endpoint: str = "https://hf-mirror.com"
+    # ---- RAG / 向量检索（2026-12）----
+    #: 总开关：关闭后不建索引、不召回，检索完全走原词法链路。
+    rag_enabled: bool = True
+    #: OpenAI 兼容嵌入端点（base_url 需含 /v1）。空 = RAG 自动降级为不可用。
+    embedding_base_url: str = ""
+    embedding_api_key: str = ""
+    embedding_model: str = "BAAI/bge-m3"
+    #: 期望维度；0 = 不校验。向量列不锁维度，换模型按 meta.model 过滤即可共存。
+    embedding_dim: int = 1024
+    embedding_batch_size: int = 32
+    embedding_timeout: float = 30.0
+    #: 代码语义召回（符号卡）与单项目索引上限。
+    rag_code_enabled: bool = True
+    rag_code_max_symbols: int = 30000
+    #: 历史方案复用：成功交付轮次入向量库，生成时召回同项目相似方案。
+    rag_history_enabled: bool = True
+    rag_history_top_k: int = 3
+    #: 代码召回最低余弦：0.6 为三仓库调参结果，低于此值的命中会挤占候选且不增召回。
+    rag_code_min_score: float = 0.6
+    #: 历史方案复用最低余弦：问法与交付文本差异更大，阈值单独低一档。
+    rag_history_min_score: float = 0.35
     fact_probe_threshold: float = 0.75
     max_state_tokens: int = 30000  # 上下文装配预算下限（随档位放大，上限 160K）
 

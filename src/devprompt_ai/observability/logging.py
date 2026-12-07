@@ -31,6 +31,11 @@ EVENT_NAMES: Final[frozenset[str]] = frozenset(
         # 记忆层（2026-11-30）：Hindsight 旁路失败只记操作名与异常类型，不记内容
         "memory.failed",
         "memory.dreamed",
+        "memory.recall_stats_failed",
+        # RAG 向量检索（2026-12）：只记条数/事件，不记查询文本与代码内容
+        "rag.vector_recall",
+        "rag.history_injected",
+        "rag.history_indexed",
         # 回答偏好采集（2026-11-23）：只记选项/默认/自由输入等计数，不记答案原文
         "clarification.answer_classified",
         "followup.guardrail",

@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from devprompt_ai.common.i18n import DEFAULT_LOCALE, Locale, tr
 from devprompt_ai.domain.generate.ports import GenerationContext
 from devprompt_ai.domain.prompt_guard import build_evidence_block
@@ -23,22 +25,23 @@ SYSTEM = system_text()
 
 def build_user(ctx: GenerationContext, locale: Locale = DEFAULT_LOCALE) -> str:
     """用户消息：证据经 JSON 块包裹 + 指令只在尾部（M-5）。"""
-    evidence = build_evidence_block(
-        {
-            tr("template.field.followup", locale): ctx.sentence,
-            tr("template.field.previous_variants", locale): (
-                ctx.previous_variants or tr("template.field.none_variants", locale)
-            ),
-            tr("template.field.ranking", locale): (
-                ctx.ranking_summary or tr("template.field.none_ranking", locale)
-            ),
-            tr("template.field.facts", locale): (
-                ctx.facts_summary or tr("template.field.none_facts_plain", locale)
-            ),
-            tr("template.field.clarifications", locale): ctx.clarifications,
-            tr("template.field.history", locale): (
-                ctx.history_block or tr("template.field.none_history", locale)
-            ),
-        }
-    )
+    payload: dict[str, Any] = {
+        tr("template.field.followup", locale): ctx.sentence,
+        tr("template.field.previous_variants", locale): (
+            ctx.previous_variants or tr("template.field.none_variants", locale)
+        ),
+        tr("template.field.ranking", locale): (
+            ctx.ranking_summary or tr("template.field.none_ranking", locale)
+        ),
+        tr("template.field.facts", locale): (
+            ctx.facts_summary or tr("template.field.none_facts_plain", locale)
+        ),
+        tr("template.field.clarifications", locale): ctx.clarifications,
+        tr("template.field.history", locale): (
+            ctx.history_block or tr("template.field.none_history", locale)
+        ),
+    }
+    if ctx.examples_block.strip():
+        payload[tr("template.field.examples", locale)] = ctx.examples_block
+    evidence = build_evidence_block(payload)
     return f'{evidence}\n{tr("template.instruction_prefix", locale)}{{"text": "your answer"}}'

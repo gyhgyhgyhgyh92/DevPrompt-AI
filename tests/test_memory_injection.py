@@ -126,7 +126,11 @@ async def test_l2_project_notes_off_flow_completes() -> None:
             "images",
             # 2026-11-21 扩展能力：命中技能正文（无命中为空串）
             "skill_block",
-        }
+                # 2026-12 RAG：历史相似方案（未命中为空串）
+                "examples_block",
+                # 2026-12 回答路径：最近一轮对话（生成路径为空）
+                "history_messages",
+            }
         assert dumped["clarifications"] == {}
         assert "note" not in dumped["memory_block"]
 
