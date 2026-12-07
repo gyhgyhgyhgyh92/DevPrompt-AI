@@ -46,3 +46,15 @@ devprompt-ai-e2e-flow/
 
 # Hindsight 开发态独立运行时（scripts/setup-hindsight.py / uv venv 产物）
 .venv-hindsight/
+
+# ---- 本地实验产物（2026-12-07）----
+# 日志轮转目录、截图/超分实验、临时图片与 AI 工具本地记录：都不属于产品源码。
+/.logs-*/
+/.learnings/
+/.vscode/
+/.tmp_img/
+/eval/recall/w3-*/
+/hd_esrgan.py
+/hd_upscale.py
+/hd_out/
+/models/
