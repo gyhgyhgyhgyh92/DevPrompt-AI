@@ -152,6 +152,7 @@ describe('schemas/history 与 settings 契约校验', () => {
         trace_retention_days: 30,
         metrics_enabled: true,
         replay_enabled: true,
+        eval_enabled: true,
       },
       locked: { candidate_limit: 25 },
     }

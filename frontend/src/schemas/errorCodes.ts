@@ -63,4 +63,15 @@ export const ERROR_TEXT: Readonly<Record<number, string>> = {
   // 9 系统内部
   9001: 'errors.9001',
   9002: 'errors.9002',
+  // 7 评测
+  7001: 'errors.7001',
+  7002: 'errors.7002',
+  7003: 'errors.7003',
+  7004: 'errors.7004',
+  7005: 'errors.7005',
+  7006: 'errors.7006',
+  7007: 'errors.7007',
+  7008: 'errors.7008',
+  7009: 'errors.7009',
+  7010: 'errors.7010',
 }

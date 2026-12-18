@@ -481,6 +481,12 @@
         "definition": "用已记录的调用链把一次运行重跑一遍，检查结果是否与当时一致。",
         "features": "支持单条调用链自校验，也支持两条调用链逐步对比差异。",
         "scenarios": "改动后做回归验证，排查两次运行结果为什么不一致。"
+      },
+      "eval": {
+        "title": "评测",
+        "definition": "固定证据回放 + 本地模型，对比模型/Prompt/Skill 变更",
+        "features": "任务集、运行对比、盲标队列、Judge 校准",
+        "scenarios": "模型切换、提示词改版、Skill 改版前后定量对比"
       }
     },
     "loading": "加载中…",
@@ -507,7 +513,8 @@
       "saved": "已保存，立即生效",
       "save_failed": "保存失败",
       "disabled": "该模块未启用，可在上方开关中开启",
-      "none_enabled": "三个模块均已停用。开启任一模块后即可查看对应数据。"
+      "none_enabled": "三个模块均已停用。开启任一模块后即可查看对应数据。",
+      "eval": "评测"
     },
     "toolbar": {
       "aria": "会话日志工具栏",
@@ -630,7 +637,17 @@
       "network": "网络连接失败，请检查网络后重试",
       "timeout": "请求超时，请稍后重试",
       "aborted": "请求已取消"
-    }
+    },
+    "7001": "评测模块未启用",
+    "7002": "评测数据集不存在",
+    "7003": "评测数据集或证据格式非法",
+    "7004": "评测运行不存在",
+    "7005": "评测回放证据缺失",
+    "7006": "Judge 不可用",
+    "7007": "评测标注非法或冲突",
+    "7008": "校准或导入失败",
+    "7009": "评测仅允许本地模型",
+    "7010": "本地模型不可用或预检失败"
   },
   "gate": {
     "evidence_stale": "交付前检测到目标项目文件已变更，本方案基于上一轮取证结果，引用的行号与 token 出处可能已过期。建议重新提交一次以获得最新证据。"
@@ -750,5 +767,60 @@
       "no_events": "暂无事件",
       "hint": "实时跟随会话事件流"
     }
+  },
+  "evals": {
+    "title": "评测",
+    "subtitle": "本地模型回放评测：变更前后对比、盲标与校准",
+    "tabs": {
+      "datasets": "任务集",
+      "runs": "运行",
+      "compare": "对比",
+      "annotate": "盲标",
+      "calibration": "校准"
+    },
+    "refresh": "刷新",
+    "loading": "加载中…",
+    "empty": "暂无数据",
+    "model_id": "本地模型 model_id",
+    "dataset": "任务集",
+    "start_run": "发起评测",
+    "run": "运行",
+    "status": "状态",
+    "case_count": "用例数",
+    "pass_rate": "通过率",
+    "left_run": "左侧运行（基线）",
+    "right_run": "右侧运行（对比）",
+    "compare_runs": "对比两次运行",
+    "config_diff": "配置指纹差异",
+    "metrics_delta": "指标变化",
+    "case_flips": "用例翻转",
+    "field": "字段",
+    "left": "左",
+    "right": "右",
+    "no_diff": "配置指纹一致",
+    "start_judge": "发起 LLM-as-Judge",
+    "judge_scheduled": "Judge 已排程",
+    "sentence": "需求原句",
+    "output": "待评输出",
+    "note": "备注",
+    "submit": "提交标注",
+    "pass": "通过",
+    "fail": "不通过",
+    "skip": "跳过",
+    "annotate_done": "本轮已全部标注",
+    "remaining": "剩余",
+    "agreement": "一致率",
+    "kappa": "Cohen's kappa",
+    "precision": "精确率",
+    "recall": "召回率",
+    "specificity": "特异性",
+    "insufficient": "样本不足，先积累人工标注",
+    "ok": "可用",
+    "judge_version": "Judge 版本",
+    "case_id": "用例",
+    "disagreements": "分歧用例",
+    "save_failed": "操作失败",
+    "load_failed": "加载失败",
+    "blind_hint": "盲标模式：提交前不展示自动判定与模型名"
   }
 }

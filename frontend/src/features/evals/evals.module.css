@@ -1,0 +1,125 @@
+.eval-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eval-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.eval-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.eval-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.eval-tab {
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.eval-tab--active {
+  opacity: 1;
+  font-weight: 600;
+}
+
+.eval-body,
+.eval-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eval-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.eval-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.eval-input {
+  min-width: 220px;
+  padding: 4px 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+
+.eval-button {
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.eval-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.eval-table th,
+.eval-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid currentColor;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.eval-muted {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.eval-error {
+  margin: 0;
+  font-size: 12px;
+}
+
+.eval-status {
+  margin: 0;
+  font-size: 12px;
+}
+
+.eval-pre {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow: auto;
+}

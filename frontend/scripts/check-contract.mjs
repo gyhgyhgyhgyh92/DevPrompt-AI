@@ -16,7 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..', '..')
 const openapiPath = path.join(repoRoot, 'openapi.json')
 const generatedPath = path.join(here, '..', 'src', 'schemas', 'openapi.generated.ts')
-const zodModules = ['common.ts', 'optimize.ts', 'history.ts', 'settings.ts', 'stream.ts']
+const zodModules = ['common.ts', 'optimize.ts', 'history.ts', 'settings.ts', 'stream.ts', 'eval.ts']
 
 const errors = []
 

@@ -39,6 +39,7 @@ function settingsFixture(overrides: Partial<SettingsResponse['observability']> =
       trace_retention_days: 30,
       metrics_enabled: true,
       replay_enabled: true,
+      eval_enabled: true,
       ...overrides,
     },
     locked: { candidate_limit: 30 },

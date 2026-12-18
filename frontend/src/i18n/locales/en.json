@@ -481,6 +481,12 @@
         "definition": "Re-runs a recorded call chain to check whether the result matches the original run.",
         "features": "Self-verifies one call chain and compares two call chains node by node.",
         "scenarios": "Run regression checks after changes, and investigate why two runs differ."
+      },
+      "eval": {
+        "title": "Eval",
+        "definition": "Replay fixed evidence with a local model to compare model/Prompt/Skill changes",
+        "features": "Datasets, run comparison, blind annotation queue, judge calibration",
+        "scenarios": "Quantitative before/after comparison for model, prompt and skill changes"
       }
     },
     "loading": "Loading…",
@@ -507,7 +513,8 @@
       "saved": "Saved, effective immediately",
       "save_failed": "Save failed",
       "disabled": "This module is disabled. Turn it on in the switches above.",
-      "none_enabled": "All three modules are disabled. Enable any module to view its data."
+      "none_enabled": "All three modules are disabled. Enable any module to view its data.",
+      "eval": "Eval"
     },
     "toolbar": {
       "aria": "Session log toolbar",
@@ -630,7 +637,17 @@
       "network": "Network connection failed, please check your network and retry",
       "timeout": "Request timed out, please retry later",
       "aborted": "Request cancelled"
-    }
+    },
+    "7001": "Evaluation module is disabled",
+    "7002": "Evaluation dataset not found",
+    "7003": "Invalid evaluation dataset or evidence",
+    "7004": "Evaluation run not found",
+    "7005": "Evaluation replay evidence missing",
+    "7006": "LLM Judge unavailable",
+    "7007": "Invalid or conflicting evaluation annotation",
+    "7008": "Calibration or import failed",
+    "7009": "Evaluation only allows local loopback models",
+    "7010": "Local model unavailable or preflight failed"
   },
   "gate": {
     "evidence_stale": "Project files changed before delivery; this plan is based on the previous turn's evidence, so the referenced line numbers and tokens may be stale. Submit again to refresh the evidence."
@@ -750,5 +767,60 @@
       "no_events": "No events",
       "hint": "Following the session event stream live"
     }
+  },
+  "evals": {
+    "title": "Evaluation",
+    "subtitle": "Local-model replay evaluation: before/after comparison, blind annotation and calibration",
+    "tabs": {
+      "datasets": "Datasets",
+      "runs": "Runs",
+      "compare": "Compare",
+      "annotate": "Blind annotate",
+      "calibration": "Calibration"
+    },
+    "refresh": "Refresh",
+    "loading": "Loading...",
+    "empty": "No data",
+    "model_id": "Local model model_id",
+    "dataset": "Dataset",
+    "start_run": "Start run",
+    "run": "Run",
+    "status": "Status",
+    "case_count": "Cases",
+    "pass_rate": "Pass rate",
+    "left_run": "Left run (baseline)",
+    "right_run": "Right run (candidate)",
+    "compare_runs": "Compare runs",
+    "config_diff": "Config fingerprint diff",
+    "metrics_delta": "Metric deltas",
+    "case_flips": "Case flips",
+    "field": "Field",
+    "left": "Left",
+    "right": "Right",
+    "no_diff": "Config fingerprints match",
+    "start_judge": "Run LLM-as-Judge",
+    "judge_scheduled": "Judge scheduled",
+    "sentence": "Requirement",
+    "output": "Output under review",
+    "note": "Note",
+    "submit": "Submit annotation",
+    "pass": "Pass",
+    "fail": "Fail",
+    "skip": "Skip",
+    "annotate_done": "All cases annotated",
+    "remaining": "Remaining",
+    "agreement": "Agreement",
+    "kappa": "Cohen's kappa",
+    "precision": "Precision",
+    "recall": "Recall",
+    "specificity": "Specificity",
+    "insufficient": "Insufficient samples; collect more human labels",
+    "ok": "OK",
+    "judge_version": "Judge version",
+    "case_id": "Case",
+    "disagreements": "Disagreements",
+    "save_failed": "Operation failed",
+    "load_failed": "Load failed",
+    "blind_hint": "Blind mode: auto verdict and model name are hidden until you submit"
   }
 }

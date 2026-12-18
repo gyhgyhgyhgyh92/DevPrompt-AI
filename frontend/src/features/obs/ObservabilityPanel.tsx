@@ -6,6 +6,7 @@ import { useSettingsStore } from '../../stores/useSettingsStore'
 import { makeS } from '../../utils/css'
 import { Tooltip } from '../../components/ui/Tooltip'
 import { errorMessage } from '../../components/settings/errorMessage'
+import { EvalPanel } from '../evals/EvalPanel'
 import { MetricsPanel } from './MetricsPanel'
 import { ReplayPanel } from './ReplayPanel'
 import { SessionLogPanel } from './SessionLogPanel'
@@ -14,14 +15,15 @@ import styles from './observability.module.css'
 
 const s = makeS(styles)
 
-type ModuleKey = 'trace' | 'metrics' | 'replay'
+type ModuleKey = 'trace' | 'metrics' | 'replay' | 'eval'
 type ViewKey = 'session-log' | ModuleKey
 
-const MODULES: ModuleKey[] = ['trace', 'metrics', 'replay']
+const MODULES: ModuleKey[] = ['trace', 'metrics', 'replay', 'eval']
 const MODULE_LABEL: Record<ModuleKey, string> = {
   trace: 'Trace',
   metrics: 'Metrics',
   replay: 'Replay',
+  eval: 'Eval',
 }
 
 /** 模块气泡文案（定义 / 核心功能 / 使用场景），来自 i18n。 */
@@ -77,6 +79,7 @@ interface Draft {
   trace: boolean
   metrics: boolean
   replay: boolean
+  eval: boolean
   retentionDays: number
 }
 
@@ -84,6 +87,7 @@ const DEFAULT_DRAFT: Draft = {
   trace: true,
   metrics: true,
   replay: true,
+  eval: true,
   retentionDays: 30,
 }
 
@@ -112,12 +116,13 @@ export function ObservabilityPanel() {
       trace: remote.trace_enabled,
       metrics: remote.metrics_enabled,
       replay: remote.replay_enabled,
+      eval: remote.eval_enabled ?? true,
       retentionDays: remote.trace_retention_days,
     })
   }, [remote])
 
   const enabled = useMemo(
-    () => ({ trace: draft.trace, metrics: draft.metrics, replay: draft.replay }),
+    () => ({ trace: draft.trace, metrics: draft.metrics, replay: draft.replay, eval: draft.eval }),
     [draft],
   )
   const visible: ViewKey[] = ['session-log', ...MODULES.filter((key) => enabled[key])]
@@ -143,6 +148,7 @@ export function ObservabilityPanel() {
           trace_retention_days: draft.retentionDays,
           metrics_enabled: draft.metrics,
           replay_enabled: draft.replay,
+          eval_enabled: draft.eval,
         },
       })
       setSettings(next)
@@ -236,6 +242,7 @@ export function ObservabilityPanel() {
       {module === 'trace' && enabled.trace ? <TracePanel /> : null}
       {module === 'metrics' && enabled.metrics ? <MetricsPanel /> : null}
       {module === 'replay' && enabled.replay ? <ReplayPanel /> : null}
+      {module === 'eval' && enabled.eval ? <EvalPanel /> : null}
     </section>
   )
 }

@@ -44,6 +44,7 @@ function settingsFixture(overrides: Partial<SettingsResponse['observability']> =
       trace_retention_days: 30,
       metrics_enabled: true,
       replay_enabled: true,
+      eval_enabled: true,
       ...overrides,
     },
     locked: { candidate_limit: 30 },
@@ -109,6 +110,7 @@ describe('ObservabilityPanel', () => {
         trace_retention_days: 30,
         metrics_enabled: false,
         replay_enabled: true,
+        eval_enabled: true,
       },
     })
     await waitFor(() => expect(screen.getByText('已保存，立即生效')).toBeTruthy())
@@ -121,6 +123,7 @@ describe('ObservabilityPanel', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Trace 采集' }))
     await user.click(screen.getByRole('checkbox', { name: 'Metrics 指标' }))
     await user.click(screen.getByRole('checkbox', { name: 'Replay 回放' }))
+    await user.click(screen.getByRole('checkbox', { name: '评测' }))
 
     expect(screen.getAllByRole('tab')).toHaveLength(1)
     expect(screen.getByRole('tab', { name: 'Session Log' })).toBeTruthy()
@@ -136,6 +139,7 @@ describe('ObservabilityPanel', () => {
       ['Trace', 'obs-module-tip-trace', '调用链追踪'],
       ['Metrics', 'obs-module-tip-metrics', '指标与告警'],
       ['Replay', 'obs-module-tip-replay', '确定性回放'],
+      ['Eval', 'obs-module-tip-eval', '评测'],
     ]
 
     for (const [label, tipId, title] of cases) {

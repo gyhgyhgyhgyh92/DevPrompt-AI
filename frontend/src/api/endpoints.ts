@@ -35,6 +35,17 @@ import {
   ObsTraceTreeSchema,
 } from '../schemas/obs'
 import { MemoryForgetSchema, MemoryListSchema } from '../schemas/memory'
+import {
+  EvalAnnotationResponseSchema,
+  EvalAnnotateNextSchema,
+  EvalCalibrationListSchema,
+  EvalCompareSchema,
+  EvalDatasetDetailSchema,
+  EvalJudgeSchema,
+  EvalListSchema,
+  EvalRunResponseSchema,
+  EvalRunResultsSchema,
+} from '../schemas/eval'
 import { StreamEventSchema, type ActionPayload } from '../schemas/stream'
 import {
   InterventionAnswerSchema,
@@ -159,6 +170,24 @@ export const ENDPOINTS = {
   obsReplayRuns: `${API_BASE_URL}/obs/replay/runs`,
   obsReplayRun: (runId: string) => `${API_BASE_URL}/obs/replay/runs/${encodeURIComponent(runId)}`,
   obsReplayCompare: `${API_BASE_URL}/obs/replay/compare`,
+  evalsDatasets: `${API_BASE_URL}/evals/datasets`,
+  evalsDataset: (id: string) => `${API_BASE_URL}/evals/datasets/${encodeURIComponent(id)}`,
+  evalsRuns: `${API_BASE_URL}/evals/runs`,
+  evalsRun: (id: string) => `${API_BASE_URL}/evals/runs/${encodeURIComponent(id)}`,
+  evalsRunResults: (id: string) => `${API_BASE_URL}/evals/runs/${encodeURIComponent(id)}/results`,
+  evalsRunCompare: (left: string, right: string) =>
+    `${API_BASE_URL}/evals/runs/${encodeURIComponent(left)}/compare/${encodeURIComponent(right)}`,
+  evalsRunJudge: (id: string) => `${API_BASE_URL}/evals/runs/${encodeURIComponent(id)}/judge`,
+  evalsAnnotateNext: (runId: string, annotator = 'local') =>
+    `${API_BASE_URL}/evals/annotate/next?run_id=${encodeURIComponent(runId)}&annotator=${encodeURIComponent(annotator)}`,
+  evalsAnnotations: `${API_BASE_URL}/evals/annotations`,
+  evalsCalibrations: (judgeVersion = '', datasetId = '') => {
+    const query = new URLSearchParams()
+    if (judgeVersion) query.set('judge_version', judgeVersion)
+    if (datasetId) query.set('dataset_id', datasetId)
+    const suffix = query.toString()
+    return `${API_BASE_URL}/evals/calibrations${suffix ? `?${suffix}` : ''}`
+  },
 } as const
 
 /** 请求体校验：不合法即抛契约错误（编程错误，不发请求也不重试，MUST-15）。 */
@@ -168,6 +197,128 @@ function parseBody<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
     throw contractError(i18n.t('api.body_contract'), '', parsed.error)
   }
   return parsed.data
+}
+
+export interface EvalRunCreateBody {
+  dataset_id: string
+  mode?: 'replay' | 'record'
+  arm: { model_id: string; params?: Record<string, unknown>; skills?: string | string[] | null }
+  judge_model_id?: string
+  strict?: boolean
+  judge?: boolean
+}
+
+export function getEvalDatasets(signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsDatasets, { method: 'GET', schema: EvalListSchema, signal })
+}
+
+export function getEvalDataset(datasetId: string, signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsDataset(datasetId), {
+    method: 'GET',
+    schema: EvalDatasetDetailSchema,
+    signal,
+  })
+}
+
+export function createEvalRun(body: EvalRunCreateBody, signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsRuns, {
+    method: 'POST',
+    schema: EvalRunResponseSchema,
+    body,
+    hasSideEffect: true,
+    signal,
+  })
+}
+
+export function getEvalRuns(
+  params?: { dataset_id?: string; limit?: number },
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams()
+  if (params?.dataset_id) query.set('dataset_id', params.dataset_id)
+  if (params?.limit !== undefined) query.set('limit', String(params.limit))
+  const suffix = query.toString()
+  return request(suffix ? `${ENDPOINTS.evalsRuns}?${suffix}` : ENDPOINTS.evalsRuns, {
+    method: 'GET',
+    schema: EvalListSchema,
+    signal,
+  })
+}
+
+export function getEvalRun(runId: string, signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsRun(runId), {
+    method: 'GET',
+    schema: EvalRunResponseSchema,
+    signal,
+  })
+}
+
+export function getEvalRunResults(runId: string, signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsRunResults(runId), {
+    method: 'GET',
+    schema: EvalRunResultsSchema,
+    signal,
+  })
+}
+
+export function compareEvalRuns(left: string, right: string, signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsRunCompare(left, right), {
+    method: 'GET',
+    schema: EvalCompareSchema,
+    signal,
+  })
+}
+
+export function postEvalJudge(
+  runId: string,
+  body: { rubric_id?: string; judge_model_id?: string },
+  signal?: AbortSignal,
+) {
+  return request(ENDPOINTS.evalsRunJudge(runId), {
+    method: 'POST',
+    schema: EvalJudgeSchema,
+    body,
+    hasSideEffect: true,
+    signal,
+  })
+}
+
+export function getEvalNextAnnotation(runId: string, signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsAnnotateNext(runId), {
+    method: 'GET',
+    schema: EvalAnnotateNextSchema,
+    signal,
+  })
+}
+
+export function postEvalAnnotation(
+  body: {
+    run_id: string
+    case_id: string
+    label: 'pass' | 'fail' | 'skip'
+    note?: string
+    annotator?: string
+  },
+  signal?: AbortSignal,
+) {
+  return request(ENDPOINTS.evalsAnnotations, {
+    method: 'POST',
+    schema: EvalAnnotationResponseSchema,
+    body,
+    hasSideEffect: true,
+    signal,
+  })
+}
+
+export function getEvalCalibrations(
+  params?: { judge_version?: string; dataset_id?: string },
+  signal?: AbortSignal,
+) {
+  return request(ENDPOINTS.evalsCalibrations(params?.judge_version, params?.dataset_id), {
+    method: 'GET',
+    schema: EvalCalibrationListSchema,
+    signal,
+  })
 }
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {

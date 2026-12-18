@@ -41,6 +41,7 @@ export const ObservabilitySchema = z.object({
   trace_retention_days: z.number(),
   metrics_enabled: z.boolean(),
   replay_enabled: z.boolean(),
+  eval_enabled: z.boolean().default(true),
 })
 
 export type ObservabilitySettings = z.infer<typeof ObservabilitySchema>
@@ -275,6 +276,7 @@ export const ObservabilityUpdateSchema = z.object({
   trace_retention_days: z.number().nullish(),
   metrics_enabled: z.boolean().nullish(),
   replay_enabled: z.boolean().nullish(),
+  eval_enabled: z.boolean().nullish(),
 })
 
 /** PUT /settings 请求体（契约 SettingsUpdate；models 整表替换，active_model_id 切换生效项）。 */
