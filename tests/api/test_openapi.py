@@ -37,19 +37,19 @@ def test_openapi_covers_all_operations() -> None:
     `GET /sessions/{id}/observability` 下线，新增 10 条独立路径）：**33 路径 / 36 操作**。
     2026-11-15 删除会话级模型热切换（`POST /sessions/{id}/model`）：**32 路径 / 35 操作**。
     2026-12-04 记忆管理端点新增 `/api/v1/memory`（GET+DELETE）与
-    `/api/v1/memory/{memory_id}`（DELETE）：**37 路径 / 41 操作**。
+    `/api/v1/memory/{memory_id}`（DELETE）：**47 路径 / 52 操作**。
     """
     doc = create_app().openapi()
     paths: dict[str, Any] = doc["paths"]
     # 2026-11-19：新增 POST /runs/{run_id}/resume 与 GET /obs/logs/events → 34 条路径。
     # 2026-11-21：新增 POST /settings/mcp/test（连接测试）→ 35 条路径。
-    assert len(paths) == 37
+    assert len(paths) == 47
     assert all(p.startswith("/api/v1/") for p in paths)
     operations = sum(
         len([m for m in ops if m in {"get", "put", "post", "patch", "delete"}])
         for ops in paths.values()
     )
-    assert operations == 41  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE
+    assert operations == 52  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE
     assert "get" in paths["/api/v1/obs/trace/sessions/{session_id}/traces"]
     assert "get" in paths["/api/v1/obs/trace/sessions/{session_id}/events"]
     assert "get" in paths["/api/v1/obs/trace/traces/{trace_id}"]
@@ -155,13 +155,13 @@ class TestContextWindowTierContract:
         2026-11-08 工具输出治理新增 `GET /artifacts/{id}`、F10 新增 `POST /sessions/{id}/model`
         后为 **23 路径 / 26 操作**；2026-11-12 可观测性三模块拆分（旧端点下线 + 10 条新路径）
         后为 **33 路径 / 36 操作**；2026-11-15 删会话级模型热度切换后为 **32 路径 / 35 操作**；
-        2026-12-04 新增记忆管理端点后为 **37 路径 / 41 操作**。
+        2026-12-04 新增记忆管理端点后为 **47 路径 / 52 操作**。
         """
         doc = create_app().openapi()
         # 2026-11-19：新增 resume / obs logs 两条路径 → 34 条。
-        assert len(doc["paths"]) == 37
+        assert len(doc["paths"]) == 47
         operations = sum(
             len([k for k in v if k in {"get", "post", "put", "patch", "delete"}])
             for v in doc["paths"].values()
         )
-        assert operations == 41  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE
+        assert operations == 52  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE

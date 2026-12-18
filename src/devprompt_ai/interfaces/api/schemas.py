@@ -431,6 +431,7 @@ class ObservabilitySettings(BaseModel):
     trace_retention_days: int
     metrics_enabled: bool
     replay_enabled: bool
+    eval_enabled: bool = True
 
 
 class ObservabilityUpdate(BaseModel):
@@ -440,6 +441,7 @@ class ObservabilityUpdate(BaseModel):
     trace_retention_days: int | None = Field(default=None, ge=1, le=3650)
     metrics_enabled: bool | None = None
     replay_enabled: bool | None = None
+    eval_enabled: bool | None = None
 
 
 class ModelDirectoryEntry(BaseModel):

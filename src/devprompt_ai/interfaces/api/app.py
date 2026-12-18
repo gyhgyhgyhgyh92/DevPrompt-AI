@@ -19,6 +19,7 @@ from devprompt_ai.common.process import ProcessError, ProcessTimeoutError
 from devprompt_ai.config import AppConfig
 from devprompt_ai.domain.errors import DevPromptError
 from devprompt_ai.interfaces.api import (
+    eval_routes,
     obs_logs_routes,
     obs_metrics_routes,
     obs_replay_routes,
@@ -144,6 +145,16 @@ _HTTP_STATUS_BY_CODE: dict[int, int] = {
     6002: 409,
     6003: 404,
     6004: 404,
+    7001: 409,
+    7002: 404,
+    7003: 422,
+    7004: 404,
+    7005: 409,
+    7006: 503,
+    7007: 409,
+    7008: 422,
+    7009: 400,
+    7010: 503,
     9001: 500,
     9002: 500,
 }
@@ -189,6 +200,7 @@ def create_app() -> FastAPI:
 
     app.include_router(routes.router)
     app.include_router(runtime_routes.router)
+    app.include_router(eval_routes.router)
     app.include_router(obs_trace_routes.router)
     app.include_router(obs_metrics_routes.router)
     app.include_router(obs_replay_routes.router)

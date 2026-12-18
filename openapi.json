@@ -64,6 +64,30 @@
         "title": "ApiResponse[AlertListPayload]",
         "type": "object"
       },
+      "ApiResponse_Any_": {
+        "properties": {
+          "code": {
+            "default": 0,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data"
+          },
+          "message": {
+            "default": "ok",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "default": "",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "title": "ApiResponse[Any]",
+        "type": "object"
+      },
       "ApiResponse_ArtifactResponse_": {
         "properties": {
           "code": {
@@ -926,6 +950,137 @@
           "confidence"
         ],
         "title": "DomainVerdictPayload",
+        "type": "object"
+      },
+      "EvalAnnotationRequest": {
+        "properties": {
+          "annotator": {
+            "default": "local",
+            "title": "Annotator",
+            "type": "string"
+          },
+          "case_id": {
+            "minLength": 1,
+            "title": "Case Id",
+            "type": "string"
+          },
+          "label": {
+            "enum": [
+              "pass",
+              "fail",
+              "skip"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "case_id",
+          "label"
+        ],
+        "title": "EvalAnnotationRequest",
+        "type": "object"
+      },
+      "EvalArm": {
+        "properties": {
+          "model_id": {
+            "default": "",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills"
+          }
+        },
+        "title": "EvalArm",
+        "type": "object"
+      },
+      "EvalJudgeRequest": {
+        "properties": {
+          "judge_model_id": {
+            "default": "",
+            "title": "Judge Model Id",
+            "type": "string"
+          },
+          "rubric_id": {
+            "default": "plan_quality",
+            "title": "Rubric Id",
+            "type": "string"
+          }
+        },
+        "title": "EvalJudgeRequest",
+        "type": "object"
+      },
+      "EvalRunCreateRequest": {
+        "properties": {
+          "arm": {
+            "$ref": "#/components/schemas/EvalArm"
+          },
+          "dataset_id": {
+            "minLength": 1,
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "judge": {
+            "default": false,
+            "title": "Judge",
+            "type": "boolean"
+          },
+          "judge_model_id": {
+            "default": "",
+            "title": "Judge Model Id",
+            "type": "string"
+          },
+          "mode": {
+            "default": "replay",
+            "enum": [
+              "replay",
+              "record"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "strict": {
+            "default": true,
+            "title": "Strict",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "arm"
+        ],
+        "title": "EvalRunCreateRequest",
         "type": "object"
       },
       "FactPayload": {
@@ -2085,6 +2240,11 @@
       "ObservabilitySettings": {
         "description": "可观测性三模块开关视图（2026-11-12）：各模块独立启用，互不影响。\n\n只下发「启停 + Trace 保留天数」这类运行级配置；阈值与告警冷却走\n`GET /obs/metrics/config`（Metrics 模块自己的只读端点），避免设置段与\n模块实现细节耦合。",
         "properties": {
+          "eval_enabled": {
+            "default": true,
+            "title": "Eval Enabled",
+            "type": "boolean"
+          },
           "metrics_enabled": {
             "title": "Metrics Enabled",
             "type": "boolean"
@@ -2114,6 +2274,17 @@
       "ObservabilityUpdate": {
         "description": "PUT /settings 可观测性段：None = 保持不变；保存后立即作用于运行中的模块。",
         "properties": {
+          "eval_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eval Enabled"
+          },
           "metrics_enabled": {
             "anyOf": [
               {
@@ -3502,6 +3673,495 @@
         "summary": "Read Artifact",
         "tags": [
           "runtime"
+        ]
+      }
+    },
+    "/api/v1/evals/annotate/next": {
+      "get": {
+        "operationId": "annotate_next_api_v1_evals_annotate_next_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "annotator",
+            "required": false,
+            "schema": {
+              "default": "local",
+              "title": "Annotator",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Annotate Next",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/annotations": {
+      "post": {
+        "operationId": "create_annotation_api_v1_evals_annotations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalAnnotationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Annotation",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/calibrations": {
+      "get": {
+        "operationId": "list_calibrations_api_v1_evals_calibrations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "judge_version",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Judge Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calibrations",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/datasets": {
+      "get": {
+        "operationId": "list_datasets_api_v1_evals_datasets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Datasets",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/datasets/{dataset_id}": {
+      "get": {
+        "operationId": "get_dataset_api_v1_evals_datasets__dataset_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Dataset",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/runs": {
+      "get": {
+        "operationId": "list_runs_api_v1_evals_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "evals"
+        ]
+      },
+      "post": {
+        "operationId": "create_run_api_v1_evals_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalRunCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Run",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/runs/{run_id}": {
+      "get": {
+        "operationId": "get_run_api_v1_evals_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/runs/{run_id}/compare/{other_run_id}": {
+      "get": {
+        "operationId": "compare_runs_api_v1_evals_runs__run_id__compare__other_run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "other_run_id",
+            "required": true,
+            "schema": {
+              "title": "Other Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Runs",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/runs/{run_id}/judge": {
+      "post": {
+        "operationId": "judge_run_api_v1_evals_runs__run_id__judge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalJudgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Judge Run",
+        "tags": [
+          "evals"
+        ]
+      }
+    },
+    "/api/v1/evals/runs/{run_id}/results": {
+      "get": {
+        "operationId": "get_run_results_api_v1_evals_runs__run_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Results",
+        "tags": [
+          "evals"
         ]
       }
     },
