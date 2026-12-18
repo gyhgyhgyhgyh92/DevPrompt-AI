@@ -276,6 +276,56 @@ console 模式。未做代码签名，故首次运行有 SmartScreen 提示（�
 
 ---
 
+---
+
+## 评测体系（Eval，2026-12-18）
+
+本地模型回放评测，与可观测性共用一个 `/observability` 页面（新增「评测」页签）：任务集、运行对比、盲标队列、Judge 校准。
+
+### 本地模型（Ollama）
+
+评测的真实 LLM **只允许回环端点**，统一复用模型注册表：在「设置 → 模型服务」新增一条本地供应商（`provider=openai_compatible` 或 `ollama`，Base URL `http://127.0.0.1:11434/v1`，`api_key` 可留空）并勾选模型（本机已验证 `qwen3.5:4b`）。评测 arm 必须显式给出 `model_id`，非本地/未登记条目会被 `7009` / `7010` 拒绝；Judge 可用 `judge_model_id` 单独指定本地模型，缺省与被测模型相同。
+
+### 评测资产
+
+| 路径 | 内容 |
+|---|---|
+| `eval/datasets/agent_v1/` | Agent 端到端方案质量（5 仓 × 4 = 20 条，句式取自 `eval/recall`） |
+| `eval/datasets/skill_v1/` + `eval/fixtures/skills/{v1,v2}/` | Skill 注入效果（v1 / v2 三臂对比） |
+| `eval/datasets/reply_multiturn_v1/` | 纯回答（10 条）与多轮追问（1 个 2 轮场景） |
+| `eval/datasets/smoke_v1/` | 单例端到端冒烟 |
+| `eval/promptfoo/` | promptfoo 导出配置（`promptfooconfig.yaml` + `tests.jsonl`） |
+
+回放环境（`src/devprompt_ai/evals/replay_env.py`）：固定 `tool.result` / `file.read` / `symbols.scan` 三类证据（`$ROOT` 相对路径 + `call_key` 重算），模型、Prompt、Skill 走指定本地模型；配置指纹记录 `model_id` / `params` / `prompt_digest` / `skill_digest` / `fixture_digest`，两次运行对比直接显示指纹差异、指标 delta 与 case 翻转。
+
+### 判定与校准
+
+规则断言（`domain/eval/assertions.py`）→ 运行验证（真实 `ForgeService.optimize`）→ LLM-as-Judge（rubric：`plan_quality` / `skill_adherence` / `answer_quality`，版本化 + pairwise 换序一致性）→ 人工盲标（提交前不展示自动判定）→ Cohen's kappa / agreement / precision-recalls 校准（样本 < 20 返回 `insufficient`）。
+
+### CLI（examples）
+
+```powershell
+# 0) 预检本地模型（用临时设置文件，不碰既有 settings.json）
+$env:DEVPROMPT_SETTINGS_FILE = ".tmp/eval-local-settings.json"
+uv run python scripts/eval_cli.py preflight --model-id m-qwen
+# 1) 发起评测（本地模型 + 可选 Judge）
+$env:DATA_DIR = ".tmp/eval-smoke-data"
+uv run python scripts/eval_cli.py run --dataset smoke_v1 --model-id m-qwen --judge --judge-model-id m-qwen
+# 2) 摄入既有 report / promptfoo 结果 / 校准
+uv run python scripts/eval_cli.py ingest-report --path eval/recall/report-2026-11-12.json
+uv run python scripts/eval_cli.py export-promptfoo --dataset agent_v1 --model-id qwen3.5:4b
+#   npx promptfoo@0.127.0 eval -c eval/promptfoo/promptfooconfig.yaml -o eval/promptfoo/out.json
+uv run python scripts/eval_cli.py import-promptfoo --file eval/promptfoo/out.json
+uv run python scripts/eval_cli.py calibrate --run-id <run_id>
+```
+
+### promptfoo（dev-only）
+
+`frontend/package.json` devDependencies 固定 `promptfoo@0.127.0`（需要 Node `^22.22.2 || ^24.15.0 || >=26`；本机用 nvm 的 `22.22.2`）。Provider 为 `scripts/promptfoo_provider.py`（复用 `EvalReplayEnv`，只走本地模型）；`llm-rubric` 与自建 Judge 共用 `domain/eval/rubrics.py` 同一常量；`llm-rubric` grader 走环境变量指向本地 Ollama（`OPENAI_BASE_URL=http://127.0.0.1:11434/v1`、`OPENAI_API_KEY=ollama`）；CI 只跑 `promptfoo validate`（离线，不调用模型）。
+
+> 口径边界：LLM-as-Judge 只评本轮方案自身质量与证据引用，不跑真实下游 Agent；下游真实 Agent 效果评测由项目所有者自行开展（与 AGENTS MUST-25 第三段一致）。
+> 数据边界：评测输出/任务集存本地 PG（类比 Trace 本地明文例外），报告与导出经 `evals/redact.py` 相对化路径，不写日志。
+
 ## 项目结构
 
 ```
