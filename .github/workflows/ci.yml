@@ -48,6 +48,8 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
+      - name: promptfoo 配置校验（离线，不调用模型）
+        run: pnpm exec promptfoo validate -c ../eval/promptfoo/promptfooconfig.yaml
       - name: 构建（MUST-29 之一）
         run: pnpm build
       - name: tsc 类型检查（MUST-29 之一）

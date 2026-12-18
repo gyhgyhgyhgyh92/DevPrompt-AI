@@ -1,0 +1,1 @@
+{"case_id": "smoke-01", "kind": "agent", "sentence": "把 SubmitButton 的主色改成 --color-primary-500", "fixture_root": "eval/recall/mock-react-admin", "assertions": [{"type": "state", "params": {"in": ["DONE", "ASKING"]}}], "judge": {"rubric_id": "plan_quality", "enabled": true}, "meta": {"scenario": "smoke"}}

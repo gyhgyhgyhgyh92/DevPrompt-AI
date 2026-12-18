@@ -1,0 +1,439 @@
+{
+  "description": "DevPrompt AI eval export: agent_v1",
+  "prompts": [
+    "{{sentence}}"
+  ],
+  "providers": [
+    {
+      "id": "file://../../scripts/promptfoo_provider.py",
+      "label": "devprompt-replay:qwen3.5:4b"
+    }
+  ],
+  "defaultTest": {
+    "options": {
+      "provider": "openai:chat:qwen3.5:4b"
+    }
+  },
+  "tests": [
+    {
+      "vars": {
+        "case_id": "agent-click-01",
+        "sentence": "click 的 echo 输出 json 时不要转义中文",
+        "fixture_root": "eval/repos/click",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/click/utils.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-click-02",
+        "sentence": "超长文件名显示时中间截断加省略号",
+        "fixture_root": "eval/repos/click",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/click/utils.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-click-03",
+        "sentence": "CliRunner 混合 stdout stderr 的捕获顺序不稳定",
+        "fixture_root": "eval/repos/click",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/click/testing.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-click-04",
+        "sentence": "命令装饰器支持从 yaml 读默认参数",
+        "fixture_root": "eval/repos/click",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/click/decorators.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-requests-01",
+        "sentence": "Session 会话对象在 close 之后复用要给警告",
+        "fixture_root": "eval/repos/requests",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/requests/sessions.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-requests-02",
+        "sentence": "requests.session() 建的会话支持 with 上下文管理器",
+        "fixture_root": "eval/repos/requests",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/requests/sessions.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-requests-03",
+        "sentence": "mount 挂载适配器的前缀匹配支持通配符",
+        "fixture_root": "eval/repos/requests",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/requests/sessions.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-requests-04",
+        "sentence": "get_adapter 按 url 前缀选适配器时支持正则",
+        "fixture_root": "eval/repos/requests",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "src/requests/sessions.py"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-pinia-01",
+        "sentence": "defineStore 的 id 支持省略并从文件名推导",
+        "fixture_root": "eval/repos/pinia",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/pinia/src/store.ts"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-pinia-02",
+        "sentence": "createSetupStore 里补上 devtools 注册的时机",
+        "fixture_root": "eval/repos/pinia",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/pinia/src/store.ts"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-pinia-03",
+        "sentence": "$patch 传回调函数时支持异步分批修改",
+        "fixture_root": "eval/repos/pinia",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/pinia/src/store.ts"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-pinia-04",
+        "sentence": "表单 store 支持一键重置回初始状态",
+        "fixture_root": "eval/repos/pinia",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/pinia/src/store.ts"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-axios-01",
+        "sentence": "Axios 实例上要暴露 getUri 方法",
+        "fixture_root": "eval/repos/axios",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "lib/core/Axios.js"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-axios-02",
+        "sentence": "AxiosError 的 toJSON 输出带上 config 摘要",
+        "fixture_root": "eval/repos/axios",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "lib/core/AxiosError.js"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-axios-03",
+        "sentence": "AxiosHeaders 的 set 支持传对象批量设置",
+        "fixture_root": "eval/repos/axios",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "lib/core/AxiosHeaders.js"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-axios-04",
+        "sentence": "InterceptorManager 的 eject 之后 forEach 不应再遍历到",
+        "fixture_root": "eval/repos/axios",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "lib/core/InterceptorManager.js"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-headlessui-01",
+        "sentence": "Button 渲染成 a 标签时不要再输出 type 属性",
+        "fixture_root": "eval/repos/headlessui",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/@headlessui-react/src/components/button/button.tsx"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-headlessui-02",
+        "sentence": "复选框的点击热区扩大到整行",
+        "fixture_root": "eval/repos/headlessui",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/@headlessui-react/src/components/checkbox/checkbox.tsx"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-headlessui-03",
+        "sentence": "Combobox 输入过滤改成防抖并支持异步选项",
+        "fixture_root": "eval/repos/headlessui",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/@headlessui-react/src/components/combobox/combobox.tsx"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    },
+    {
+      "vars": {
+        "case_id": "agent-headlessui-04",
+        "sentence": "ComboboxOption 选中后滚动到可视区域",
+        "fixture_root": "eval/repos/headlessui",
+        "skill_roots": [],
+        "evidence": "",
+        "model_id": "qwen3.5:4b",
+        "strict": true
+      },
+      "assert": [
+        {
+          "type": "contains",
+          "value": "packages/@headlessui-react/src/components/combobox/combobox.tsx"
+        },
+        {
+          "type": "llm-rubric",
+          "value": "评价对象是「本轮给出的方案正文」本身。判定通过需同时满足：1) 紧扣用户需求，给出明确、可执行的修改内容（文件/组件/变更点），不是空泛复述；2) 引用的文件、符号、行号、令牌来自本轮证据，不编造无法核实的锚点；3) 结构完整（定位、实施、核验等关键信息齐备）。只根据给定文本评判，不得推测方案在真实仓库中执行后的效果或下游 Agent 的表现。"
+        }
+      ]
+    }
+  ]
+}
