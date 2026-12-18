@@ -349,6 +349,85 @@ BEGIN
 END $$;
 """
 
+EVAL_DDL = """
+CREATE TABLE IF NOT EXISTS eval_datasets (
+  dataset_id      TEXT PRIMARY KEY,
+  kind            TEXT NOT NULL DEFAULT '',
+  version         INTEGER NOT NULL DEFAULT 1,
+  schema_version  INTEGER NOT NULL DEFAULT 1,
+  meta_json       TEXT NOT NULL DEFAULT '{}',
+  created_at      TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS eval_runs (
+  run_id           TEXT PRIMARY KEY,
+  dataset_id       TEXT NOT NULL,
+  dataset_version  INTEGER NOT NULL DEFAULT 1,
+  mode             TEXT NOT NULL DEFAULT 'replay',
+  status           TEXT NOT NULL DEFAULT 'running',
+  config_hash      TEXT NOT NULL DEFAULT '',
+  config_json      TEXT NOT NULL DEFAULT '{}',
+  parent_run_id    TEXT NOT NULL DEFAULT '',
+  external_ref     TEXT NOT NULL DEFAULT '',
+  summary_json     TEXT NOT NULL DEFAULT '{}',
+  error_json       TEXT NOT NULL DEFAULT '{}',
+  started_at       TEXT NOT NULL DEFAULT '',
+  ended_at         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_eval_runs_dataset ON eval_runs (dataset_id, started_at);
+
+CREATE TABLE IF NOT EXISTS eval_results (
+  run_id          TEXT NOT NULL,
+  case_id         TEXT NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'ok',
+  passed          BOOLEAN NOT NULL DEFAULT FALSE,
+  score           DOUBLE PRECISION NOT NULL DEFAULT 0,
+  assertions_json TEXT NOT NULL DEFAULT '[]',
+  output_json     TEXT NOT NULL DEFAULT '{}',
+  trace_id        TEXT NOT NULL DEFAULT '',
+  latency_ms      INTEGER NOT NULL DEFAULT 0,
+  tokens_json     TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (run_id, case_id)
+);
+
+CREATE TABLE IF NOT EXISTS eval_judge_verdicts (
+  verdict_id      TEXT PRIMARY KEY,
+  run_id          TEXT NOT NULL,
+  case_id         TEXT NOT NULL,
+  judge_version   TEXT NOT NULL,
+  rubric_version  TEXT NOT NULL DEFAULT '',
+  model           TEXT NOT NULL DEFAULT '',
+  swap_order      INTEGER NOT NULL DEFAULT 0,
+  verdict         TEXT NOT NULL DEFAULT '',
+  consistent      BOOLEAN NOT NULL DEFAULT TRUE,
+  reason          TEXT NOT NULL DEFAULT '',
+  raw_hash        TEXT NOT NULL DEFAULT '',
+  created_at      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_eval_verdicts_run ON eval_judge_verdicts (run_id, case_id);
+
+CREATE TABLE IF NOT EXISTS eval_annotations (
+  annotation_id  TEXT PRIMARY KEY,
+  run_id         TEXT NOT NULL,
+  case_id        TEXT NOT NULL,
+  annotator      TEXT NOT NULL DEFAULT 'local',
+  label          TEXT NOT NULL,
+  note           TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL DEFAULT '',
+  UNIQUE (run_id, case_id, annotator)
+);
+
+CREATE TABLE IF NOT EXISTS eval_calibrations (
+  calibration_id  TEXT PRIMARY KEY,
+  judge_version   TEXT NOT NULL,
+  dataset_id      TEXT NOT NULL DEFAULT '',
+  run_id          TEXT NOT NULL DEFAULT '',
+  sample_n        INTEGER NOT NULL DEFAULT 0,
+  metrics_json    TEXT NOT NULL DEFAULT '{}',
+  created_at      TEXT NOT NULL DEFAULT ''
+);
+"""
+
 #: 顺序即依赖顺序：先建被引用的表，再建引用它的（当前无外键，保留顺序只为可读）。
 ALL_DDL: tuple[str, ...] = (
     SESSIONS_DDL,
@@ -367,6 +446,7 @@ ALL_DDL: tuple[str, ...] = (
     METRICS_ALERTS_DDL,
     REPLAY_DDL,
     MEMORY_RECALL_DDL,
+    EVAL_DDL,
 )
 
 

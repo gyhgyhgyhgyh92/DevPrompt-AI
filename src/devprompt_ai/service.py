@@ -284,6 +284,7 @@ _OBS_SETTING_KEYS: dict[str, str] = {
     "trace_retention_days": "obs_trace_retention_days",
     "metrics_enabled": "obs_metrics_enabled",
     "replay_enabled": "obs_replay_enabled",
+    "eval_enabled": "eval_enabled",
 }
 """PUT /settings observability 段键 → AppConfig 字段（持久化键直接用字段名）。
 
@@ -433,6 +434,8 @@ class ForgeService:
     #: 由 ``build_default`` 注入的进程句柄（服务持有，避免 GC 过早回收）
     _db_process: Any = None
     _hindsight_process: Any = None
+    #: 评测模块集合（EvalModules），由 API 层懒装配后挂上（与 obs 同风格）
+    evals: Any = None
 
     def __init__(
         self,
@@ -1199,9 +1202,9 @@ class ForgeService:
         # 0–2 条时正是向量要补的场景，不能继续被旧标志拉去 ASKING。
         hits = await self._code_vector_hits(project_root, retrieval_sentence)
         merged, vector_rank, added = merge_vector_candidates(result.candidates, hits)
-        ordered = reorder_by_lexicon(
-            merged, retrieval_sentence, vector_rank=vector_rank
-        )[:MAX_CANDIDATES]
+        ordered = reorder_by_lexicon(merged, retrieval_sentence, vector_rank=vector_rank)[
+            :MAX_CANDIDATES
+        ]
         result = dataclasses.replace(
             result,
             candidates=ordered,
@@ -1304,7 +1307,7 @@ class ForgeService:
         if vector is None:
             return []
         try:
-            return await self._vector_store.search(
+            hits: list[VectorHit] = await self._vector_store.search(
                 "code",
                 project_root,
                 vector,
@@ -1312,13 +1315,12 @@ class ForgeService:
                 min_score=float(self._cfg.rag_code_min_score),
                 model=self._embedder.model,
             )
+            return hits
         except Exception:  # noqa: BLE001 - 向量是增强项，失败回退词法
             logger.warning("rag.vector_recall_failed", exc_info=True)
             return []
 
-    def _schedule_symbol_index(
-        self, project_root: str, symbols: list[Symbol], digest: str
-    ) -> None:
+    def _schedule_symbol_index(self, project_root: str, symbols: list[Symbol], digest: str) -> None:
         """按符号表指纹去重，后台建索引；首轮检索不等待。"""
         if (
             self._symbol_indexer is None
@@ -1338,7 +1340,7 @@ class ForgeService:
         self._index_tasks[project_root] = task
         self._background.add(task)
         task.add_done_callback(self._background.discard)
-        task.add_done_callback(lambda _task, key=project_root: self._index_tasks.pop(key, None))
+        task.add_done_callback(lambda _task: self._index_tasks.pop(project_root, None))
 
     async def _run_symbol_index(
         self, project_root: str, symbols: list[Symbol], digest: str
@@ -1391,9 +1393,7 @@ class ForgeService:
             logger.warning("rag.history_recall_failed", exc_info=True)
             return ""
         filtered = [
-            hit
-            for hit in hits
-            if str(hit.meta.get("session_id", "")) != session.session_id
+            hit for hit in hits if str(hit.meta.get("session_id", "")) != session.session_id
         ][:top_k]
         block = render_history_examples(filtered)
         if block:
@@ -1441,9 +1441,7 @@ class ForgeService:
             title = str(variant.get("title", "")).strip()
             body = str(variant.get("body", "")).strip()
             text = "\n".join(
-                part
-                for part in (sentence, str(summary.get("conclusion", "")), title)
-                if part
+                part for part in (sentence, str(summary.get("conclusion", "")), title) if part
             ).strip()[:4000]
             if not text:
                 return
@@ -2930,6 +2928,7 @@ class ForgeService:
                 "trace_retention_days": cfg.obs_trace_retention_days,
                 "metrics_enabled": cfg.obs_metrics_enabled,
                 "replay_enabled": cfg.obs_replay_enabled,
+                "eval_enabled": cfg.eval_enabled,
             },
             "skills": await self._skills_view(),
             "mcp_servers": self._mcp_servers_view(),
@@ -3174,6 +3173,9 @@ class ForgeService:
                 modules.apply_settings(self._cfg)
                 # 保留天数变更立即回收过期 Trace（启动时也做一次，此处是运行期入口）
                 await modules.trace.startup(self._cfg.obs_trace_retention_days)
+            eval_modules = getattr(self, "evals", None)
+            if eval_modules is not None:
+                eval_modules.apply_settings(self._cfg)
         settings = await self.get_settings()
         if skipped:
             # N-6：响应契约不变（不加字段），但把「跳过了什么」放进 context 供日志/测试检索

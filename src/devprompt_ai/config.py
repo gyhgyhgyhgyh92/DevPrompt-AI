@@ -72,6 +72,7 @@ class _LocalSettingsSource(PydanticBaseSettingsSource):
             "obs_trace_retention_days",
             "obs_metrics_enabled",
             "obs_replay_enabled",
+            "eval_enabled",
         ):
             if key in local.get("process", {}):
                 values[key] = local["process"][key]
@@ -174,6 +175,8 @@ class AppConfig(BaseSettings):
     obs_metrics_alert_cooldown_s: int = 300
     obs_metrics_critical_multiplier: float = 2.0
     obs_replay_enabled: bool = True
+    # ——评测模块（Eval，2026-12-18）：本地模型回放评测与校准 ——
+    eval_enabled: bool = True
     obs_replay_max_nodes: int = 20000
     obs_replay_timeout_seconds: float = 120.0
     #: 多轮 Query 改写走 LLM 结构化改写（2026-11-19）：默认开，失败自动回退规则。
