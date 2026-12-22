@@ -51,6 +51,7 @@ class RepoResult:
     symbol_total: int
     small_repo: bool
     results: list[CaseResult]
+    vector_ready: bool = False
 
     @property
     def hits(self) -> int:
@@ -158,9 +159,7 @@ async def measure_repo(
         if vector_index is not None:
             hits = await vector_index.search(case.sentence, min_score=min_score)
             merged, vector_rank, _added = merge_vector_candidates(candidates, hits)
-            candidates = reorder_by_lexicon(
-                merged, case.sentence, vector_rank=vector_rank
-            )[:50]
+            candidates = reorder_by_lexicon(merged, case.sentence, vector_rank=vector_rank)[:50]
         hit_rank: int | None = None
         for i, c in enumerate(candidates):
             if c.name == case.expected_symbol and c.path == case.expected_path:
@@ -178,7 +177,13 @@ async def measure_repo(
                 top5=[f"{c.name}@{c.path}" for c in candidates[:5]],
             )
         )
-    return RepoResult(repo_id=repo_id, symbol_total=len(symbols), small_repo=small, results=results)
+    return RepoResult(
+        repo_id=repo_id,
+        symbol_total=len(symbols),
+        small_repo=small,
+        results=results,
+        vector_ready=vector_index is not None,
+    )
 
 
 def _report_md(repos: list[RepoResult], out: Path, corpus: str) -> Path:
@@ -268,11 +273,7 @@ async def main_async(
 ) -> int:
     raw = await asyncio.to_thread(manifest_path.read_text, encoding="utf-8")
     manifest = json.loads(raw)
-    selected = [
-        repo
-        for repo in manifest["repos"]
-        if not only or str(repo.get("id", "")) in only
-    ]
+    selected = [repo for repo in manifest["repos"] if not only or str(repo.get("id", "")) in only]
     if not selected:
         print(f"没有匹配的仓库：{sorted(only or [])}")
         return 2
@@ -293,6 +294,15 @@ async def main_async(
     total_hits = sum(r.hits for r in repos)
     recall = total_hits / total_cases if total_cases else 0.0
     corpus = "mock" if all(bool(r.get("mock", False)) for r in selected) else "real"
+    if embedder is not None and any(not r.vector_ready for r in repos):
+        failed = [r.repo_id for r in repos if not r.vector_ready]
+        print(
+            f"向量索引构建失败（{', '.join(failed)}）：嵌入调用失败或冷却，"
+            "已中止且不写报告（避免词法结果被标成 vector）",
+            flush=True,
+        )
+        await embedder.aclose()
+        return 3
 
     payload: dict[str, object] = {
         "date": date.today().isoformat(),
@@ -307,6 +317,7 @@ async def main_async(
                 "id": r.repo_id,
                 "symbol_total": r.symbol_total,
                 "small": r.small_repo,
+                "vector_ready": r.vector_ready,
                 "hits": r.hits,
                 "cases": len(r.results),
                 "details": [

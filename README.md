@@ -34,7 +34,7 @@
 | [pnpm](https://pnpm.io/) | ≥ 10.15（实测 10.33） | 前端依赖管理 |
 | [ripgrep](https://github.com/BurntSushi/ripgrep) | 任意 | 代码检索（**必需**） |
 | [universal-ctags](https://github.com/universal-ctags/ctags) | 任意 | 符号表构建（**必需**） |
-| [Inno Setup](https://jrsoftware.org/) | 7.1.0 | **仅打包桌面安装包时需要**（开发态跑壳与 Web 形态都不需要） |
+| [electron-builder](https://www.electron.build/) | 26.18.0（desktop devDependency） | **仅打包桌面安装包时需要**（Windows NSIS；随依赖安装，无需单独安装） |
 
 > **不必手工配置 PATH**：项目会依次尝试 ①系统 PATH → ②环境变量
 > `DPROMPT_RG_PATH` / `DPROMPT_CTAGS_PATH` → ③WinGet 与编辑器内置工具目录扫描，
@@ -233,8 +233,9 @@ console 模式。未做代码签名，故首次运行有 SmartScreen 提示（�
 | `uv run python scripts/smoke_provider.py` | 供应商能力冒烟（遍历模型注册表） |
 | `uv build` | 产出 wheel |
 | `pnpm -C desktop start` | 开发态跑桌面壳（需先 `pnpm -C frontend build`） |
-| `pwsh -File desktop/scripts/build-desktop.ps1` | 打桌面安装包（前端→壳→sidecar→staging→Inno） |
-| `pwsh -File desktop/scripts/smoke-sidecar.ps1` | 打包后 sidecar 冒烟（模拟安装态环境变量） |
+| `uv run python desktop/scripts/build-desktop.py` | 打桌面安装包（前端→壳→tree-sitter 缓存→sidecar→Hindsight 运行时→检索工具→electron-builder NSIS） |
+| `uv run python desktop/scripts/smoke-sidecar.py` | 打包后 sidecar 冒烟（模拟安装态环境变量） |
+| `uv run python desktop/scripts/accept-hindsight.py` | 打包形态 Hindsight 验收（临时 DATA_DIR，retain/alist/GET/DELETE） |
 
 ---
 
@@ -272,19 +273,19 @@ console 模式。未做代码签名，故首次运行有 SmartScreen 提示（�
 - **写入有门禁**：只接受交互会话、可信来源（`owner`/`agent`）、且被反复召回、问法多样的内容；`untrusted` 一律拒绝。
 - **巩固**：dreaming 三阶段（去重 → 归纳 → 过门禁写 curated），每 `MEMORY_DREAM_INTERVAL`（默认 10）轮后台跑一次；失败只降级，不影响对话。
 - **管理入口**：设置中心 → 记忆，按项目路径查看并逐条失效（标记 `invalidated`，可逆，不物理删除）。
-- **端到端验证**：`uv run python scripts/verify_memory_e2e.py`（临时库 + 随机 bank，不碰既有数据）；最近一次 10/10，见 `eval/memory/report-2026-12-03.md`。
+- **端到端验证**：`uv run python scripts/verify_memory_e2e.py`（临时库 + 随机 bank，不碰既有数据）；可选 `--concurrent 4` 追加并发写/可见/并发召回场景（opt-in）。最近一次 `--timeout 180 --concurrent 4` 为 13/13（2026-12-21，见 `eval/evals/report-2026-12-21.md`；历史记录见 `eval/memory/report-2026-12-19-concurrent.md`）。
 
 ---
 
 ---
 
-## 评测体系（Eval，2026-12-18）
+## 评测体系（Eval，2026-12-18；2026-12-21 收口）
 
 本地模型回放评测，与可观测性共用一个 `/observability` 页面（新增「评测」页签）：任务集、运行对比、盲标队列、Judge 校准。
 
-### 本地模型（Ollama）
+### 本地模型（Ollama / 本地回环代理）
 
-评测的真实 LLM **只允许回环端点**，统一复用模型注册表：在「设置 → 模型服务」新增一条本地供应商（`provider=openai_compatible` 或 `ollama`，Base URL `http://127.0.0.1:11434/v1`，`api_key` 可留空）并勾选模型（本机已验证 `qwen3.5:4b`）。评测 arm 必须显式给出 `model_id`，非本地/未登记条目会被 `7009` / `7010` 拒绝；Judge 可用 `judge_model_id` 单独指定本地模型，缺省与被测模型相同。
+评测的真实 LLM **只允许回环端点**，统一复用模型注册表：在「设置 → 模型服务」新增一条本地供应商（`provider=openai_compatible`，Base URL `http://127.0.0.1:11434/v1`，`api_key` 可留空）并勾选模型（本机已验证 `qwen3.5:4b`）。如需更强的云端模型，可在本机回环起一个 OpenAI 兼容代理（例如 `127.0.0.1:18080`）并登记为该供应商，评测策略仍只认回环地址。评测 arm 必须显式给出 `model_id`，非本地/未登记条目会被 `7009` / `7010` 拒绝；Judge 可用 `judge_model_id` 单独指定本地模型，缺省与被测模型相同。
 
 ### 评测资产
 
@@ -300,7 +301,19 @@ console 模式。未做代码签名，故首次运行有 SmartScreen 提示（�
 
 ### 判定与校准
 
-规则断言（`domain/eval/assertions.py`）→ 运行验证（真实 `ForgeService.optimize`）→ LLM-as-Judge（rubric：`plan_quality` / `skill_adherence` / `answer_quality`，版本化 + pairwise 换序一致性）→ 人工盲标（提交前不展示自动判定）→ Cohen's kappa / agreement / precision-recalls 校准（样本 < 20 返回 `insufficient`）。
+规则断言（`domain/eval/assertions.py`）→ 运行验证（真实 `ForgeService.optimize`）→ LLM-as-Judge（rubric：`plan_quality` v2 / `skill_adherence` v2 / `answer_quality` v1，版本化 + pairwise 换序一致性）→ 盲标（提交前不展示自动判定；2026-12-21 本轮经用户授权使用 AI 代理盲标，非人工盲标）→ Cohen's kappa / agreement / precision-recalls 校准（样本 < 20 返回 `insufficient`）。
+
+回放遇到 `ASKING`（模型反问）时，`EvalReplayEnv` 会从问题选项里**随机选答**（多选随机取非空子集；无选项用 `best_guess` 或「已确认」）并调用 `ask_followup` 继续，直到 `DONE` 或达到轮次上限（默认 3；case 可用 `max_auto_answer_rounds` / `auto_answer_seed` 覆盖）；达到上限仍 `ASKING` 时调用 `escape`「直接生成」兜底产出正文，供 Judge 与盲标校准；payload 记录 `auto_answer_rounds` / `auto_answers` / `auto_escaped`。
+
+### 套件实跑与超时
+
+本地小模型生成慢：决策阶段超时由 `LLM_PROBE_TIMEOUT` / `LLM_RANK_TIMEOUT`（默认 30s）控制，生成阶段由 `LLM_GENERATE_TIMEOUT`（默认 120s）控制，`LLM_TIMEOUT` 只覆盖普通结构化调用——只调 `LLM_TIMEOUT` 不够。`scripts/run_eval_suite.py` 会在隔离 pg0（`.tmp/eval-suite/<stamp>/`，不碰 `~/.devprompt-ai`）中顺序执行 skill 三臂 / smoke_v1 / promptfoo eval（agent_v1）并 import / 原生 agent_v1 --judge，写出 `summary.json`（含校准门槛判断）；前置：启动 Ollama（或本地回环代理）并准备本地模型设置文件（如 `.tmp/eval-local-settings.json`）。最新一轮实跑结果（2026-12-21，含 2026-12-22 桌面补完）见 `eval/evals/report-2026-12-21.md`；历史见 `eval/evals/report-2026-12-19.md`。
+
+```powershell
+uv run python scripts/run_eval_suite.py --model-id m-qwen --judge-model-id m-qwen
+```
+
+> Judge 校准需要同一 run 至少 20 条有效 `pass/fail` 判定 + 盲标；样本不足时脚本只报告门槛未达，不伪造校准结论。2026-12-21 最终校准的标注人为 AI 代理盲标（`ai-proxy`），如作为正式结论引用需注明非人工盲标。
 
 ### CLI（examples）
 
@@ -321,7 +334,7 @@ uv run python scripts/eval_cli.py calibrate --run-id <run_id>
 
 ### promptfoo（dev-only）
 
-`frontend/package.json` devDependencies 固定 `promptfoo@0.127.0`（需要 Node `^22.22.2 || ^24.15.0 || >=26`；本机用 nvm 的 `22.22.2`）。Provider 为 `scripts/promptfoo_provider.py`（复用 `EvalReplayEnv`，只走本地模型）；`llm-rubric` 与自建 Judge 共用 `domain/eval/rubrics.py` 同一常量；`llm-rubric` grader 走环境变量指向本地 Ollama（`OPENAI_BASE_URL=http://127.0.0.1:11434/v1`、`OPENAI_API_KEY=ollama`）；CI 只跑 `promptfoo validate`（离线，不调用模型）。
+`frontend/package.json` devDependencies 固定 `promptfoo@0.127.0`（需要 Node `^22.22.2 || ^24.15.0 || >=26`；本机用 nvm 的 `22.22.2`）。Provider 为 `scripts/promptfoo_provider.py`（复用 `EvalReplayEnv`，只走本地模型/本地回环代理）；需设置 `PROMPTFOO_PYTHON` 指向 `.venv` 的 python（promptfoo 默认用 PATH 里的系统 Python，会缺 `pydantic_settings`），本地慢模型建议 `-j 1`；`llm-rubric` 与自建 Judge 共用 `domain/eval/rubrics.py` 同一常量，grader 走 `scripts/promptfoo_judge_provider.py`（`chat_structured` + pydantic 结构化判定，模型优先取 `defaultTest.options.provider.config.judge_model_id`，其次 `EVAL_JUDGE_MODEL_ID`）；验收 fresh 时必须 `--no-cache` 且不设 `PROMPTFOO_CACHE_FILE`；CI 只跑 `promptfoo validate`（离线，不调用模型）。
 
 > 口径边界：LLM-as-Judge 只评本轮方案自身质量与证据引用，不跑真实下游 Agent；下游真实 Agent 效果评测由项目所有者自行开展（与 AGENTS MUST-25 第三段一致）。
 > 数据边界：评测输出/任务集存本地 PG（类比 Trace 本地明文例外），报告与导出经 `evals/redact.py` 相对化路径，不写日志。
@@ -373,7 +386,7 @@ desktop/               Electron 桌面壳（Windows / macOS / Linux，2026-10-22
 | 桌面安装包需按平台构建 | PyInstaller 不能交叉编译，sidecar 必须各平台本机构建；安装包由 `.github/workflows/release.yml` 的 matrix 产出，本地构建只覆盖当前平台 |
 | 浏览器扩展仅 Chromium 系 | 原生文件夹选择器依赖 Chromium 系扩展 + native messaging；Firefox 未适配，未装扩展时没有回退入口 |
 | 后端改代码需手动重启 | Windows 下 `--reload` 被拒绝（见「开发模式」），其余平台可用 |
-| 真实 LLM 评测与桌面打包验证待补 | W3 召回重跑、桌面安装包内 Hindsight 启动、真实用户召回质量需要外部 Key / 构建环境 / 数据，当前仅有离线基准与开发态验证 |
+| 真实 LLM 评测与桌面打包验证 | 本地模型回放评测已落地（2026-12-18）；2026-12-21 完成 DTMaaS 强模型回放、promptfoo fresh 20/20 与 Judge 校准（AI 代理盲标）；桌面安装包内 Hindsight 已验收通过（2026-12-22：electron-builder 全量构建，构建态/unpacked sidecar 与 unpacked Electron 应用均通过记忆读写删）；下游真实 Agent 效果评测按 MUST-25 第三段不做；W3 排序重跑、真实用户召回质量仍需外部 Key / 数据 |
 
 ---
 
@@ -421,7 +434,7 @@ sidecar 可能残留占着数据库，需手动结束 `devprompt-ai-desktop.exe`
 
 ```powershell
 (Invoke-RestMethod http://127.0.0.1:8000/openapi.json).paths.PSObject.Properties.Name
-# 最新版本应有 15 条，含 /api/v1/followup/{flow_id}/stream
+# 最新版本应有 47 条，含 /api/v1/evals/* 10 条与 /api/v1/followup/{flow_id}/stream
 ```
 
 确认后重启后端即可；前端 Vite dev（5173）不用动。

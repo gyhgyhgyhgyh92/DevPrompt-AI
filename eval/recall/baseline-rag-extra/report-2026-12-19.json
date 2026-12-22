@@ -1,0 +1,551 @@
+{
+  "date": "2026-12-19",
+  "corpus": "real",
+  "mode": "lexical",
+  "embedding_model": "",
+  "min_score": 0.6,
+  "recall": 0.95,
+  "passed": true,
+  "repos": [
+    {
+      "id": "axios",
+      "symbol_total": 28297,
+      "small": false,
+      "vector_ready": false,
+      "hits": 19,
+      "cases": 20,
+      "details": [
+        {
+          "id": "axios-01",
+          "hit": true,
+          "rank": 4,
+          "sentence": "Axios 实例上要暴露 getUri 方法",
+          "top5": [
+            "uri@tests/smoke/esm/tests/instance.smoke.test.js",
+            "get@tests/unit/axiosHeaders.test.js",
+            "get@tests/unit/core/AxiosError.test.js",
+            "axios@lib/axios.js",
+            "Axios@lib/core/Axios.js"
+          ]
+        },
+        {
+          "id": "axios-02",
+          "hit": true,
+          "rank": 13,
+          "sentence": "AxiosError 的 toJSON 输出带上 config 摘要",
+          "top5": [
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js",
+            "json@tests/unit/core/AxiosError.test.js"
+          ]
+        },
+        {
+          "id": "axios-03",
+          "hit": true,
+          "rank": 4,
+          "sentence": "AxiosHeaders 的 set 支持传对象批量设置",
+          "top5": [
+            "set@lib/core/AxiosHeaders.js",
+            "set@tests/unit/axiosHeaders.test.js",
+            "setHeader@lib/core/AxiosHeaders.js",
+            "setHeaders@lib/core/AxiosHeaders.js",
+            "AxiosHeaders@lib/core/AxiosHeaders.js"
+          ]
+        },
+        {
+          "id": "axios-04",
+          "hit": true,
+          "rank": 15,
+          "sentence": "InterceptorManager 的 eject 之后 forEach 不应再遍历到",
+          "top5": [
+            "eject@lib/core/InterceptorManager.js",
+            "manager@tests/unit/core/InterceptorManager.test.js",
+            "manager@tests/unit/core/InterceptorManager.test.js",
+            "manager@tests/unit/core/InterceptorManager.test.js",
+            "manager@tests/unit/core/InterceptorManager.test.js"
+          ]
+        },
+        {
+          "id": "axios-05",
+          "hit": true,
+          "rank": 0,
+          "sentence": "请求分发入口对缺失适配器的情况报错更明确",
+          "top5": [
+            "dispatchRequest@lib/core/dispatchRequest.js",
+            "dispatchXhrRequest@lib/adapters/xhr.js",
+            "dispatchHttpRequest@lib/adapters/http.js",
+            "request@tests/unit/core/dispatchRequest.test.js",
+            "request@tests/unit/core/dispatchRequest.test.js"
+          ]
+        },
+        {
+          "id": "axios-06",
+          "hit": true,
+          "rank": 0,
+          "sentence": "mergeConfig 对 headers 的合并策略按请求方法区分",
+          "top5": [
+            "mergeConfig@lib/core/mergeConfig.js",
+            "propertyOnRequestConfig@tests/unit/core/mergeConfig.test.js",
+            "setRequestHeader@tests/browser/headers.browser.test.js",
+            "setRequestHeader@tests/browser/requests.browser.test.js",
+            "merge@lib/utils.js"
+          ]
+        },
+        {
+          "id": "axios-07",
+          "hit": false,
+          "rank": null,
+          "sentence": "响应状态校验的时机提前到收到响应头时",
+          "top5": [
+            "Response@tests/browser/fetchResponseErrors.browser.test.js",
+            "response@tests/unit/transformResponse.test.js",
+            "response@tests/unit/transformResponse.test.js",
+            "response@tests/unit/transformResponse.test.js",
+            "response@tests/unit/transformResponse.test.js"
+          ]
+        },
+        {
+          "id": "axios-08",
+          "hit": true,
+          "rank": 0,
+          "sentence": "buildFullPath 对已是绝对 url 的输入直接返回",
+          "top5": [
+            "buildFullPath@lib/core/buildFullPath.js",
+            "./unsafe/core/buildFullPath.js@package.json",
+            "buildURL@lib/helpers/buildURL.js",
+            "build@lib/helpers/toFormData.js",
+            "build@package.json"
+          ]
+        },
+        {
+          "id": "axios-09",
+          "hit": true,
+          "rank": 1,
+          "sentence": "transformData 依次应用转换器并收集异常",
+          "top5": [
+            "transform@lib/core/transformData.js",
+            "transformData@lib/core/transformData.js",
+            "_transform@lib/helpers/AxiosTransformStream.js",
+            "_transform@lib/helpers/ZlibHeaderTransformStream.js",
+            "__transform@lib/helpers/ZlibHeaderTransformStream.js"
+          ]
+        },
+        {
+          "id": "axios-10",
+          "hit": true,
+          "rank": 0,
+          "sentence": "dispatchXhrRequest 超时后要清理 ontimeout 监听",
+          "top5": [
+            "dispatchXhrRequest@lib/adapters/xhr.js",
+            "dispatchRequest@lib/core/dispatchRequest.js",
+            "ontimeout@lib/adapters/xhr.js",
+            "xhr@lib/adapters/adapters.js",
+            "RequestTimeout@lib/helpers/HttpStatusCode.js"
+          ]
+        },
+        {
+          "id": "axios-11",
+          "hit": true,
+          "rank": 10,
+          "sentence": "httpAdapter 支持 http2 会话复用",
+          "top5": [
+            "http@lib/adapters/http.js",
+            "https@lib/adapters/http.js",
+            "session@tests/unit/helpers/Http2Sessions.test.js",
+            "session@tests/unit/helpers/Http2Sessions.test.js",
+            "session@tests/unit/helpers/Http2Sessions.test.js"
+          ]
+        },
+        {
+          "id": "axios-12",
+          "hit": true,
+          "rank": 4,
+          "sentence": "getAdapter 对未知的 adapter 名给出候选提示",
+          "top5": [
+            "get@lib/adapters/adapters.js",
+            "get@tests/unit/adapters/directAgent.test.js",
+            "get@tests/unit/adapters/fetch.test.js",
+            "get@tests/unit/adapters/fetch.test.js",
+            "getAdapter@lib/adapters/adapters.js"
+          ]
+        },
+        {
+          "id": "axios-13",
+          "hit": true,
+          "rank": 15,
+          "sentence": "创建实例时合并默认配置是浅拷贝导致污染",
+          "top5": [
+            "mergeConfig@lib/core/mergeConfig.js",
+            "propertyOnDefaultConfig@tests/unit/core/mergeConfig.test.js",
+            "defaults@lib/defaults/index.js",
+            "defaults@tests/unit/core/paramsMerge.test.js",
+            "merge@lib/utils.js"
+          ]
+        },
+        {
+          "id": "axios-14",
+          "hit": true,
+          "rank": 4,
+          "sentence": "formToJSON 支持嵌套的表单字段名",
+          "top5": [
+            "formDataToJSON@lib/helpers/formDataToJSON.js",
+            "field@tests/unit/toFormData.test.js",
+            "field@tests/unit/toFormData.test.js",
+            "formToJSON@index.d.ts",
+            "formToJSON@lib/axios.js"
+          ]
+        },
+        {
+          "id": "axios-15",
+          "hit": true,
+          "rank": 11,
+          "sentence": "CancelToken 的 source 静态方法要导出",
+          "top5": [
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js",
+            "token@tests/browser/cancelToken.browser.test.js"
+          ]
+        },
+        {
+          "id": "axios-16",
+          "hit": true,
+          "rank": 2,
+          "sentence": "CanceledError 的 __CANCEL__ 判断补全",
+          "top5": [
+            "cancel@tests/unit/cancel/canceledError.test.js",
+            "cancel@tests/unit/cancel/canceledError.test.js",
+            "CanceledError@lib/cancel/CanceledError.js",
+            "cancel@lib/cancel/CancelToken.js",
+            "cancel@lib/cancel/CancelToken.js"
+          ]
+        },
+        {
+          "id": "axios-17",
+          "hit": true,
+          "rank": 35,
+          "sentence": "请求被取消后该工具函数要返回 true 而不是抛错",
+          "top5": [
+            "cancel@lib/cancel/CancelToken.js",
+            "cancel@lib/cancel/CancelToken.js",
+            "cancel@tests/browser/cancelToken.browser.test.js",
+            "cancel@tests/browser/cancelToken.browser.test.js",
+            "cancel@tests/browser/cancelToken.browser.test.js"
+          ]
+        },
+        {
+          "id": "axios-18",
+          "hit": true,
+          "rank": 0,
+          "sentence": "默认配置里的 transformRequest 数组支持外部追加",
+          "top5": [
+            "defaults@lib/defaults/index.js",
+            "transform@lib/core/transformData.js",
+            "_transform@lib/helpers/AxiosTransformStream.js",
+            "_transform@lib/helpers/ZlibHeaderTransformStream.js",
+            "__transform@lib/helpers/ZlibHeaderTransformStream.js"
+          ]
+        },
+        {
+          "id": "axios-19",
+          "hit": true,
+          "rank": 2,
+          "sentence": "buildURL 处理 url 已带 query 的拼接",
+          "top5": [
+            "query@tests/unit/helpers/buildURL.test.js",
+            "query@tests/unit/helpers/buildURL.test.js",
+            "buildURL@lib/helpers/buildURL.js",
+            "query@docs/scripts/process-sponsors.js",
+            "query@docs/scripts/process-sponsors.js"
+          ]
+        },
+        {
+          "id": "axios-20",
+          "hit": true,
+          "rank": 22,
+          "sentence": "嵌套对象序列化成表单数据时限制深度",
+          "top5": [
+            "formData@examples/postMultipartFormData/index.html",
+            "formData@tests/unit/helpers/formDataToJSON.test.js",
+            "formData@tests/unit/helpers/formDataToJSON.test.js",
+            "formData@tests/unit/helpers/formDataToJSON.test.js",
+            "formData@tests/unit/helpers/formDataToJSON.test.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "headlessui",
+      "symbol_total": 16117,
+      "small": false,
+      "vector_ready": false,
+      "hits": 19,
+      "cases": 20,
+      "details": [
+        {
+          "id": "headlessui-01",
+          "hit": true,
+          "rank": 2,
+          "sentence": "Button 渲染成 a 标签时不要再输出 type 属性",
+          "top5": [
+            "useResolveButtonType@packages/@headlessui-react/src/hooks/use-resolve-button-type.ts",
+            "useResolveButtonType@packages/@headlessui-vue/src/hooks/use-resolve-button-type.ts",
+            "Button@packages/@headlessui-react/src/components/button/button.tsx",
+            "Button@playgrounds/react/components/button.tsx",
+            "DEFAULT_BUTTON_TAG@packages/@headlessui-react/src/components/button/button.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-02",
+          "hit": true,
+          "rank": 1,
+          "sentence": "复选框的点击热区扩大到整行",
+          "top5": [
+            "checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.test.tsx",
+            "Checkbox@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "CheckboxFn@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "handleClick@packages/@headlessui-react/src/components/checkbox/checkbox.tsx",
+            "CheckboxProps@packages/@headlessui-react/src/components/checkbox/checkbox.test.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-03",
+          "hit": true,
+          "rank": 1,
+          "sentence": "Combobox 输入过滤改成防抖并支持异步选项",
+          "top5": [
+            "filter@packages/@headlessui-vue/src/components/combobox/combobox.test.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "debounce@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "ComboboxInput@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-04",
+          "hit": true,
+          "rank": 4,
+          "sentence": "ComboboxOption 选中后滚动到可视区域",
+          "top5": [
+            "assertNoSelectedComboboxOption@packages/@headlessui-react/src/test-utils/accessibility-assertions.ts",
+            "assertNoSelectedComboboxOption@packages/@headlessui-vue/src/test-utils/accessibility-assertions.ts",
+            "Combobox@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "Combobox@packages/@headlessui-vue/src/components/combobox/combobox.ts",
+            "ComboboxOption@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-05",
+          "hit": true,
+          "rank": 24,
+          "sentence": "弹窗打开时禁止背景滚动",
+          "top5": [
+            "preventScroll@packages/@headlessui-react/src/hooks/document-overflow/prevent-scroll.ts",
+            "preventScroll@packages/@headlessui-vue/src/hooks/document-overflow/prevent-scroll.ts",
+            "Open@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "Open@packages/@headlessui-react/src/internal/open-closed.tsx",
+            "Open@packages/@headlessui-vue/src/components/dialog/dialog.ts"
+          ]
+        },
+        {
+          "id": "headlessui-06",
+          "hit": true,
+          "rank": 3,
+          "sentence": "对话框面板加关闭动画",
+          "top5": [
+            "close@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "panel@packages/@headlessui-vue/src/components/dialog/dialog.test.ts",
+            "close@packages/@headlessui-vue/src/components/dialog/dialog.ts",
+            "DialogPanel@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "DialogPanel@packages/@headlessui-vue/src/components/dialog/dialog.ts"
+          ]
+        },
+        {
+          "id": "headlessui-07",
+          "hit": true,
+          "rank": 0,
+          "sentence": "Disclosure 展开状态支持受控模式",
+          "top5": [
+            "Disclosure@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "Disclosure@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "disclosureState@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "disclosureState@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "DisclosureStates@packages/@headlessui-react/src/components/disclosure/disclosure.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-08",
+          "hit": true,
+          "rank": 3,
+          "sentence": "DisclosurePanel 支持静态渲染不卸载",
+          "top5": [
+            "panel@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "Disclosure@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "Disclosure@packages/@headlessui-vue/src/components/disclosure/disclosure.ts",
+            "DisclosurePanel@packages/@headlessui-react/src/components/disclosure/disclosure.tsx",
+            "DisclosurePanel@packages/@headlessui-vue/src/components/disclosure/disclosure.ts"
+          ]
+        },
+        {
+          "id": "headlessui-09",
+          "hit": true,
+          "rank": 1,
+          "sentence": "Field 要把内部控件和描述文本用 describedby 关联",
+          "top5": [
+            "field@packages/@headlessui-react/src/components/field/field.test.tsx",
+            "Field@packages/@headlessui-react/src/components/field/field.tsx",
+            "field@packages/@headlessui-react/src/components/fieldset/fieldset.test.tsx",
+            "describedby@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "describedby@packages/@headlessui-react/src/components/menu/menu.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-10",
+          "hit": true,
+          "rank": 0,
+          "sentence": "Input 组件支持前后缀插槽",
+          "top5": [
+            "Input@packages/@headlessui-react/src/components/input/input.tsx",
+            "Input@playgrounds/react/components/input.tsx",
+            "_internal_ComponentInput@packages/@headlessui-react/src/components/input/input.tsx",
+            "input@packages/@headlessui-react/src/components/combobox/combobox.tsx",
+            "input@packages/@headlessui-react/src/components/combobox/combobox.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-11",
+          "hit": true,
+          "rank": 1,
+          "sentence": "下拉列表展开时高亮当前选中项",
+          "top5": [
+            "current@packages/@headlessui-react/src/components/listbox/listbox-machine.ts",
+            "Listbox@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "Listbox@packages/@headlessui-vue/src/components/listbox/listbox.ts",
+            "ListboxSelectedOption@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "ListboxSelectedOptionProps@packages/@headlessui-react/src/components/listbox/listbox.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-12",
+          "hit": true,
+          "rank": 2,
+          "sentence": "ListboxOption 的 value 支持对象类型",
+          "top5": [
+            "Listbox@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "Listbox@packages/@headlessui-vue/src/components/listbox/listbox.ts",
+            "ListboxOption@packages/@headlessui-react/src/components/listbox/listbox.tsx",
+            "ListboxOption@packages/@headlessui-vue/src/components/listbox/listbox.ts",
+            "ListboxOptions@packages/@headlessui-react/src/components/listbox/listbox.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-13",
+          "hit": false,
+          "rank": null,
+          "sentence": "菜单打开时按 ESC 关闭并把焦点还给触发按钮",
+          "top5": [
+            "CloseButton@packages/@headlessui-react/src/components/close-button/close-button.tsx",
+            "CloseButtonFn@packages/@headlessui-react/src/components/close-button/close-button.tsx",
+            "CloseButtonProps@packages/@headlessui-react/src/components/close-button/close-button.tsx",
+            "Open@packages/@headlessui-react/src/components/menu/menu-machine.ts",
+            "Open@packages/@headlessui-react/src/internal/open-closed.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-14",
+          "hit": true,
+          "rank": 2,
+          "sentence": "MenuItem 禁用态不响应点击",
+          "top5": [
+            "Menu@packages/@headlessui-react/src/components/menu/menu.tsx",
+            "Menu@packages/@headlessui-vue/src/components/menu/menu.ts",
+            "MenuItem@packages/@headlessui-react/src/components/menu/menu.tsx",
+            "MenuItem@packages/@headlessui-vue/src/components/menu/menu.ts",
+            "MenuItems@packages/@headlessui-react/src/components/menu/menu.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-15",
+          "hit": true,
+          "rank": 2,
+          "sentence": "Popover 面板超出视口时自动翻转方向",
+          "top5": [
+            "panel@packages/@headlessui-react/src/components/popover/popover-machine.ts",
+            "panel@packages/@headlessui-vue/src/components/popover/popover.ts",
+            "Popover@packages/@headlessui-react/src/components/popover/popover.tsx",
+            "Popover@packages/@headlessui-vue/src/components/popover/popover.ts",
+            "PopoverPanel@packages/@headlessui-react/src/components/popover/popover.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-16",
+          "hit": true,
+          "rank": 12,
+          "sentence": "PopoverPanel 关闭后保留 DOM 节点",
+          "top5": [
+            "dom@packages/@headlessui-vue/src/utils/dom.ts",
+            "panel@packages/@headlessui-react/src/components/popover/popover-machine.ts",
+            "close@packages/@headlessui-react/src/components/popover/popover.tsx",
+            "close@packages/@headlessui-vue/src/components/popover/popover.ts",
+            "close@packages/@headlessui-vue/src/components/popover/popover.ts"
+          ]
+        },
+        {
+          "id": "headlessui-17",
+          "hit": true,
+          "rank": 1,
+          "sentence": "RadioGroup 支持左右方向键切换选项",
+          "top5": [
+            "Radio@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+            "RadioGroup@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+            "RadioGroup@packages/@headlessui-vue/src/components/radio-group/radio-group.ts",
+            "RadioGroupFn@packages/@headlessui-react/src/components/radio-group/radio-group.tsx",
+            "RadioGroupRoot@packages/@headlessui-react/src/components/radio-group/radio-group.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-18",
+          "hit": true,
+          "rank": 4,
+          "sentence": "开关组件支持键盘空格切换",
+          "top5": [
+            "_internal_ComponentSwitch@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "_internal_ComponentSwitchGroup@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "_internal_ComponentSwitchLabel@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "_internal_ComponentSwitchDescription@packages/@headlessui-react/src/components/switch/switch.tsx",
+            "Switch@packages/@headlessui-react/src/components/switch/switch.tsx"
+          ]
+        },
+        {
+          "id": "headlessui-19",
+          "hit": true,
+          "rank": 0,
+          "sentence": "进出场动画在首次挂载时也要生效",
+          "top5": [
+            "Transition@packages/@headlessui-react/src/components/transition/transition.tsx",
+            "transition@packages/@headlessui-vue/src/components/transitions/utils/transition.ts",
+            "transitions@playgrounds/react/page-examples/transitions/full-page-examples/full-page-transition.tsx",
+            "useTransition@packages/@headlessui-react/src/hooks/use-transition.ts",
+            "transitionBag@packages/@headlessui-vue/src/components/transitions/transition.ts"
+          ]
+        },
+        {
+          "id": "headlessui-20",
+          "hit": true,
+          "rank": 0,
+          "sentence": "点击外部区域关闭浮层的逻辑支持忽略白名单元素",
+          "top5": [
+            "useOutsideClick@packages/@headlessui-react/src/hooks/use-outside-click.ts",
+            "useOutsideClick@packages/@headlessui-vue/src/hooks/use-outside-click.ts",
+            "close@packages/@headlessui-react/src/components/dialog/dialog.tsx",
+            "close@packages/@headlessui-react/src/components/popover/popover.tsx",
+            "Close@packages/@headlessui-react/src/hooks/use-quick-release.ts"
+          ]
+        }
+      ]
+    }
+  ]
+}
