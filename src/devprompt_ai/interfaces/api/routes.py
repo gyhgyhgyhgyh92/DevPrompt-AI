@@ -66,15 +66,18 @@ router = APIRouter(prefix="/api/v1")
 _USER_ID = "local"
 
 _service: ForgeService | None = None
+_service_lock = asyncio.Lock()
 
 
 async def get_service() -> ForgeService:
     """懒加载单例：复用 service.build_default 组装（MUST-10 单一业务来源）。"""
     global _service
     if _service is None:
-        cfg = AppConfig()
-        cfg.validate()
-        _service = await build_default(cfg)
+        async with _service_lock:
+            if _service is None:
+                cfg = AppConfig()
+                cfg.validate()
+                _service = await build_default(cfg)
     return _service
 
 

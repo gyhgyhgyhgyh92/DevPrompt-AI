@@ -1025,6 +1025,20 @@
         "title": "EvalArm",
         "type": "object"
       },
+      "EvalCalibrationRequest": {
+        "properties": {
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "EvalCalibrationRequest",
+        "type": "object"
+      },
       "EvalJudgeRequest": {
         "properties": {
           "judge_model_id": {
@@ -1033,7 +1047,7 @@
             "type": "string"
           },
           "rubric_id": {
-            "default": "plan_quality",
+            "default": "",
             "title": "Rubric Id",
             "type": "string"
           }
@@ -2494,7 +2508,7 @@
         "type": "object"
       },
       "ProcessSettings": {
-        "description": "F-604 流程参数视图（app_settings 表持久化）。",
+        "description": "F-604 流程参数视图（settings.json process 段持久化）。",
         "properties": {
           "followup_cost_budget": {
             "default": 50000.0,
@@ -2505,6 +2519,26 @@
             "default": 10,
             "title": "Followup Soft Round Guard",
             "type": "integer"
+          },
+          "permission_allowlist": {
+            "default": "",
+            "title": "Permission Allowlist",
+            "type": "string"
+          },
+          "permission_mode": {
+            "default": "manual",
+            "enum": [
+              "manual",
+              "auto-safe",
+              "bypass"
+            ],
+            "title": "Permission Mode",
+            "type": "string"
+          },
+          "permission_path_grants": {
+            "default": "",
+            "title": "Permission Path Grants",
+            "type": "string"
           },
           "telemetry": {
             "default": true,
@@ -2541,6 +2575,44 @@
               }
             ],
             "title": "Followup Soft Round Guard"
+          },
+          "permission_allowlist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Allowlist"
+          },
+          "permission_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manual",
+                  "auto-safe",
+                  "bypass"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Mode"
+          },
+          "permission_path_grants": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Path Grants"
           },
           "telemetry": {
             "anyOf": [
@@ -3818,6 +3890,45 @@
           }
         },
         "summary": "List Calibrations",
+        "tags": [
+          "evals"
+        ]
+      },
+      "post": {
+        "operationId": "create_calibration_api_v1_evals_calibrations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalCalibrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Any_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Calibration",
         "tags": [
           "evals"
         ]

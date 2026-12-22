@@ -42,7 +42,7 @@ class EvalRunCreateRequest(BaseModel):
 
 
 class EvalJudgeRequest(BaseModel):
-    rubric_id: str = "plan_quality"
+    rubric_id: str = ""
     judge_model_id: str = ""
 
 
@@ -52,6 +52,10 @@ class EvalAnnotationRequest(BaseModel):
     label: Literal["pass", "fail", "skip"]
     note: str = ""
     annotator: str = "local"
+
+
+class EvalCalibrationRequest(BaseModel):
+    run_id: str = Field(min_length=1)
 
 
 def _ok(data: Any, request: Request) -> ApiResponse[Any]:
@@ -205,8 +209,12 @@ async def create_annotation(body: EvalAnnotationRequest, request: Request) -> Ap
     await modules.store.upsert_annotation(record)
     results = await modules.store.list_results(body.run_id)
     annotations = await modules.store.list_annotations(body.run_id)
+    annotator = body.annotator or "local"
     done_ids = {
-        item["case_id"] for item in annotations if item.get("label") in {"pass", "fail", "skip"}
+        item["case_id"]
+        for item in annotations
+        if item.get("annotator") == annotator
+        and item.get("label") in {"pass", "fail", "skip"}
     }
     remaining = sum(1 for item in results if item["case_id"] not in done_ids)
     return _ok(
@@ -221,4 +229,13 @@ async def list_calibrations(
 ) -> ApiResponse[Any]:
     modules = require_eval_enabled(await eval_modules())
     items = await modules.calibrations.list(judge_version=judge_version, dataset_id=dataset_id)
+    return _ok({"items": items, "schema_version": EVAL_SCHEMA_VERSION}, request)
+
+
+@router.post("/calibrations")
+async def create_calibration(
+    body: EvalCalibrationRequest, request: Request
+) -> ApiResponse[Any]:
+    modules = require_eval_enabled(await eval_modules())
+    items = await modules.calibrations.compute(body.run_id)
     return _ok({"items": items, "schema_version": EVAL_SCHEMA_VERSION}, request)

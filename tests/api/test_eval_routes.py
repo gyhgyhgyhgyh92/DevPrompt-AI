@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -62,6 +63,21 @@ class _Modules:
         self.datasets = _Datasets()
         self.runs = _Runs()
         self.store = _Store()
+        self.calibrations = _Calibrations()
+
+
+class _Calibrations:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def list(
+        self, *, judge_version: str = "", dataset_id: str = ""
+    ) -> builtins.list[dict[str, Any]]:
+        return [{"calibration_id": "cal1", "judge_version": "jv1", "metrics": {}}]
+
+    async def compute(self, run_id: str) -> builtins.list[dict[str, Any]]:
+        self.calls.append(run_id)
+        return [{"calibration_id": "cal2", "judge_version": "jv2", "metrics": {}}]
 
 
 def _install(monkeypatch: Any, modules: _Modules | None) -> None:
@@ -108,3 +124,18 @@ def test_blind_annotation_flow(monkeypatch: Any) -> None:
 
     done_resp = client.get("/api/v1/evals/annotate/next", params={"run_id": "r1"})
     assert done_resp.json()["data"]["done"] is True
+
+
+def test_create_calibration_route(monkeypatch: Any) -> None:
+    client = TestClient(app)
+    modules = _Modules()
+    _install(monkeypatch, modules)
+    listed = client.get("/api/v1/evals/calibrations")
+    assert listed.json()["data"]["items"][0]["calibration_id"] == "cal1"
+    created = client.post("/api/v1/evals/calibrations", json={"run_id": "r1"})
+    body = created.json()
+    assert body["code"] == 0
+    assert body["data"]["items"][0]["calibration_id"] == "cal2"
+    assert modules.calibrations.calls == ["r1"]
+    invalid = client.post("/api/v1/evals/calibrations", json={"run_id": ""})
+    assert invalid.status_code == 422

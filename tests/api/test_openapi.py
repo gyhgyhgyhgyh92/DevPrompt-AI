@@ -1,4 +1,4 @@
-"""OpenAPI 契约冻结测试（T6-2）：导出物与 app.openapi() 一致 + 18 操作在案（15 路径）。"""
+"""OpenAPI 契约冻结测试（T6-2）：导出物与 app.openapi() 一致 + 47 路径 / 52 操作在案。"""
 
 from __future__ import annotations
 
@@ -37,7 +37,8 @@ def test_openapi_covers_all_operations() -> None:
     `GET /sessions/{id}/observability` 下线，新增 10 条独立路径）：**33 路径 / 36 操作**。
     2026-11-15 删除会话级模型热切换（`POST /sessions/{id}/model`）：**32 路径 / 35 操作**。
     2026-12-04 记忆管理端点新增 `/api/v1/memory`（GET+DELETE）与
-    `/api/v1/memory/{memory_id}`（DELETE）：**47 路径 / 52 操作**。
+    `/api/v1/memory/{memory_id}`（DELETE）：**37 路径 / 41 操作**。
+    2026-12-18 评测体系新增 `/api/v1/evals/*` 10 路径 / 11 操作：**47 路径 / 52 操作**。
     """
     doc = create_app().openapi()
     paths: dict[str, Any] = doc["paths"]
@@ -49,7 +50,7 @@ def test_openapi_covers_all_operations() -> None:
         len([m for m in ops if m in {"get", "put", "post", "patch", "delete"}])
         for ops in paths.values()
     )
-    assert operations == 52  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE
+    assert operations == 53  # 2026-12-20：新增 POST /evals/calibrations（多标注人校准入口）
     assert "get" in paths["/api/v1/obs/trace/sessions/{session_id}/traces"]
     assert "get" in paths["/api/v1/obs/trace/sessions/{session_id}/events"]
     assert "get" in paths["/api/v1/obs/trace/traces/{trace_id}"]
@@ -164,4 +165,4 @@ class TestContextWindowTierContract:
             len([k for k in v if k in {"get", "post", "put", "patch", "delete"}])
             for v in doc["paths"].values()
         )
-        assert operations == 52  # 2026-12-04：新增 memory 列表 GET/DELETE 与单条 DELETE
+        assert operations == 53  # 2026-12-20：新增 POST /evals/calibrations（多标注人校准入口）

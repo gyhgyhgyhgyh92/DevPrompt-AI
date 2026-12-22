@@ -406,11 +406,14 @@ class ModelEntryUpdate(BaseModel):
 
 
 class ProcessSettings(BaseModel):
-    """F-604 流程参数视图（app_settings 表持久化）。"""
+    """F-604 流程参数视图（settings.json process 段持久化）。"""
 
     followup_soft_round_guard: int = 10
     followup_cost_budget: float = 50_000.0
     telemetry: bool = True
+    permission_mode: Literal["manual", "auto-safe", "bypass"] = "manual"
+    permission_allowlist: str = ""
+    permission_path_grants: str = ""
 
 
 class LockedSettings(BaseModel):
@@ -642,6 +645,9 @@ class ProcessUpdate(BaseModel):
     followup_soft_round_guard: int | None = Field(default=None, ge=1)
     followup_cost_budget: float | None = Field(default=None, ge=0)
     telemetry: bool | None = None
+    permission_mode: Literal["manual", "auto-safe", "bypass"] | None = None
+    permission_allowlist: str | None = None
+    permission_path_grants: str | None = None
 
 
 class SettingsUpdate(BaseModel):

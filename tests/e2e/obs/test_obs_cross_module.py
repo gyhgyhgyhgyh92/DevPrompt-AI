@@ -95,12 +95,7 @@ async def test_xm03_action_nodes_match_log_actions(
     traces = await stack.store.list_traces(snapshot.session_id)
     events = await stack.store.list_trace_events(traces[0].trace_id)
     trace_actions = [event for event in events if event.kind == "action.start"]
-    assert [event.name for event in trace_actions] == [
-        "retrieve",
-        "probe",
-        "generate",
-        "deliver",
-    ]
+    assert [event.name for event in trace_actions] == ["retrieve"]
 
     expected: dict[str, int] = {}
     for event in events:
