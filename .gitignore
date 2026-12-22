@@ -17,6 +17,7 @@ htmlcov/
 eval/recall/report-*.md
 eval/recall/report-*.json
 eval/recall/selftest-repo/
+eval/promptfoo/out.json
 eval/repos/
 .pytest_cache/
 .mypy_cache/
@@ -58,3 +59,4 @@ devprompt-ai-e2e-flow/
 /hd_upscale.py
 /hd_out/
 /models/
+/design/
