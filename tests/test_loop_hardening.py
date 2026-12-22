@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from devprompt_ai.config import AppConfig
-from devprompt_ai.domain.generate.ports import GenerationContext, VariantDraft
+from devprompt_ai.domain.generate.ports import Claim, GenerationContext, VariantDraft
 from devprompt_ai.service import ForgeService
 from test_service import (
     FakeDecider,
@@ -32,7 +32,23 @@ class StubGenerator(FakeGenerator):
         self.contexts.append(ctx)
         if len(self.contexts) == 1:
             raise RuntimeError("prompt is too long: context length exceeded")
-        return VariantDraft(title="t", body="b", changes=["x"], fallback=fallback)
+        body = (
+            "## 一、定位文件与组件\n`src/ui/button.tsx` 的 SubmitButton。\n"
+            "## 二、实施修改\n"
+            "原代码：`export function SubmitButton()` → "
+            "新代码：`export function SubmitButton() { return <button/> }`\n"
+            "## 三、一致性检查\n未取证到项目令牌定义。\n"
+            "## 四、输出要求\n"
+            "验收步骤：rg SubmitButton src/ui/button.tsx；测试：pnpm test；页面确认：无。\n"
+            "影响面文件清单：src/ui/button.tsx。\n回滚方式：git checkout -- src/ui/button.tsx。\n"
+        )
+        return VariantDraft(
+            title="t",
+            body=body,
+            changes=["修改 SubmitButton"],
+            claims=[Claim(kind="file", target="src/ui/button.tsx", note="", negates=None)],
+            fallback=fallback,
+        )
 
 
 def _service(gen: ForgeService | StubGenerator) -> ForgeService:

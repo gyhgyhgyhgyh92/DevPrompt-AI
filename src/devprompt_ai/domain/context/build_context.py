@@ -135,9 +135,7 @@ class ContextPayload:
 
     def render(self) -> str:
         blocks = [
-            block
-            for block in (self.history_block, self.memory_block, self.examples_block)
-            if block
+            block for block in (self.history_block, self.memory_block, self.examples_block) if block
         ]
         return "\n\n".join(blocks)
 

@@ -529,7 +529,23 @@ class ClaimGenerator(FakeGenerator):
             Claim(kind="file", target="src/ui/button.tsx" if i < self.covered else f"nope_{i}.tsx")
             for i in range(self.total)
         ]
-        return VariantDraft(title="t", body="b", changes=[], claims=claims, fallback=fallback)
+        body = (
+            "## 一、定位文件与组件\n`src/ui/button.tsx` 的 SubmitButton。\n"
+            "## 二、实施修改\n"
+            "原代码：`export function SubmitButton()` → "
+            "新代码：`export function SubmitButton() { return <button/> }`\n"
+            "## 三、一致性检查\n未取证到项目令牌定义。\n"
+            "## 四、输出要求\n"
+            "验收步骤：rg SubmitButton src/ui/button.tsx；测试：pnpm test；页面确认：无。\n"
+            "影响面文件清单：src/ui/button.tsx。\n回滚方式：git checkout -- src/ui/button.tsx。\n"
+        )
+        return VariantDraft(
+            title="t",
+            body=body,
+            changes=["修改 SubmitButton"],
+            claims=claims,
+            fallback=fallback,
+        )
 
 
 async def test_uncovered_claims_are_recorded_and_disclosed() -> None:
@@ -833,6 +849,8 @@ def test_next_action_prompt_lists_reply() -> None:
     from devprompt_ai.decision.prompts import NEXT_ACTION_SYSTEM, NEXT_ACTION_USER
 
     assert "reply" in NEXT_ACTION_SYSTEM
+    assert "本轮尚未产出任何方案时不得用 reply" not in NEXT_ACTION_SYSTEM
+    assert "直接 reply——即使本轮尚未产出方案" in NEXT_ACTION_SYSTEM
     assert "reply" in NEXT_ACTION_USER
 
 
@@ -848,6 +866,75 @@ async def test_reply_is_terminal_and_produces_no_variants() -> None:
     assert snap.reply_text == gen.text
     assert not session.data.get("variants")
     assert "level" not in session.data
+
+
+class _AnyExistingReader(FakeReader):
+    async def exists(self, path: str) -> bool:
+        return True
+
+
+async def test_task_first_default_does_not_hijack_reply(tmp_path: Any) -> None:
+    """默认开启 task-first 时，纯回答意图仍需先由 planner 判定并走 reply。"""
+    gen = ReplyGenerator()
+    decider = ScriptedDecider(actions=[_action(AgentAction.REPLY)])
+    svc, store = _service(decider, generator=gen)
+    svc._reader = _AnyExistingReader(set())
+    snap = await svc.optimize(
+        "local", str(tmp_path), "为什么 SubmitButton 要区分两种输出？", request_id="r"
+    )
+    session = next(iter(store.items.values()))
+    assert snap.state == FlowState.DONE.value
+    assert snap.reply_text == gen.text
+    assert "variant" not in session.data
+    assert decider.calls == 1
+
+
+async def test_pure_question_forced_reply_even_if_planner_picks_retrieve(tmp_path: Any) -> None:
+    """planner 首轮误选 retrieve/generate 时，确定性纯问答护栏仍走 reply 不产出方案。"""
+    gen = ReplyGenerator()
+    decider = ScriptedDecider(actions=[_action(AgentAction.RETRIEVE)])
+    svc, store = _service(decider, generator=gen)
+    svc._reader = _AnyExistingReader(set())
+    snap = await svc.optimize(
+        "local", str(tmp_path), "为什么 SubmitButton 要区分两种输出？", request_id="r"
+    )
+    session = next(iter(store.items.values()))
+    assert snap.state == FlowState.DONE.value
+    assert snap.reply_text == gen.text
+    assert "variant" not in session.data
+
+
+def test_looks_like_pure_question_guards_modification_requests() -> None:
+    from devprompt_ai.domain.decision.followup import looks_like_pure_question
+
+    for text in (
+        "为什么 echo 要区分 output 和 output_text 两种输出方式？",
+        "format_filename 中间截断和末尾截断各有什么取舍？",
+        "defineStore 的 setup 写法和 options 写法怎么选？",
+        "AxiosError.toJSON 输出 config 摘要有什么注意点？",
+        "Checkbox 点击热区扩大到整行的实现思路是什么？",
+    ):
+        assert looks_like_pure_question(text) is True
+    for text in (
+        "把提交按钮改成蓝色",
+        "click 的 echo 输出 json 时不要转义中文",
+        "把 createPinia 的安装流程注释补全，说明每一步的作用",
+        "为什么按钮不生效？帮我修一下",
+        "如何实现这个功能？",
+    ):
+        assert looks_like_pure_question(text) is False
+
+
+async def test_task_first_deterministic_pipeline_runs_retrieve_first(tmp_path: Any) -> None:
+    decider = ScriptedDecider(actions=[_action(AgentAction.GENERATE)])
+    svc, store = _service(decider)
+    svc._reader = _AnyExistingReader(set())
+    snap = await svc.optimize("local", str(tmp_path), "把 SubmitButton 改成蓝色", request_id="r1")
+    assert snap.state == FlowState.DONE.value
+    assert snap.variant is not None
+    session = next(iter(store.items.values()))
+    steps = session.data.get("agent_steps") or []
+    assert steps and steps[0]["action"] == "retrieve"
 
 
 async def test_reply_context_carries_previous_variants() -> None:

@@ -28,16 +28,12 @@ async def test_upsert_search_and_cleanup(pg_pool: Any) -> None:
     assert await store.load_hashes("code", "/project") == {"a": "h1", "b": "h2"}
     assert await store.count("code", "/project") == 2
 
-    hits = await store.search(
-        "code", "/project", _vec(0), limit=5, min_score=0.5, model="m1"
-    )
+    hits = await store.search("code", "/project", _vec(0), limit=5, min_score=0.5, model="m1")
     assert [hit.source_id for hit in hits] == ["a"]
     assert hits[0].meta["name"] == "Alpha"
     assert hits[0].score == 1.0
 
-    assert await store.search(
-        "code", "/project", _vec(0), limit=5, min_score=0.0, model="m2"
-    ) == []
+    assert await store.search("code", "/project", _vec(0), limit=5, min_score=0.0, model="m2") == []
 
     await store.upsert_many(
         "code",

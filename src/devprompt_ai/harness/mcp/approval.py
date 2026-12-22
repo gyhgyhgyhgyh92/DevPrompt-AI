@@ -12,6 +12,11 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from typing import Any
 
+from devprompt_ai.domain.permissions import (
+    PermissionPolicy,
+    PermissionRequest,
+    Risk,
+)
 from devprompt_ai.observability.logging import emit
 
 logger = logging.getLogger(__name__)
@@ -19,12 +24,39 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class ApprovalContext:
-    """当前轮次的审批落点：broker + 会话 + run + 超时。"""
+    """当前轮次的审批落点：broker + 会话 + run + 超时；policy 缺省保持旧「一律问」。"""
 
     broker: Any
     session_id: str
     run_id: str = ""
     timeout_s: float = 60.0
+    policy: PermissionPolicy | None = None
+
+
+def _annotation_flag(annotations: Any, *names: str) -> Any:
+    if annotations is None:
+        return None
+    for name in names:
+        value = (
+            annotations.get(name)
+            if isinstance(annotations, dict)
+            else getattr(annotations, name, None)
+        )
+        if value is not None:
+            return value
+    return None
+
+
+def _tool_risk(tool: Any) -> Risk:
+    """工具级风险分级：SDK 回调拿不到实参，只按 annotations 保守判定。"""
+    annotations = getattr(tool, "annotations", None)
+    destructive = _annotation_flag(annotations, "destructiveHint", "destructive_hint")
+    read_only = _annotation_flag(annotations, "readOnlyHint", "read_only_hint")
+    if destructive is True:
+        return Risk.HIGH
+    if read_only is True:
+        return Risk.LOW
+    return Risk.HIGH
 
 
 _APPROVAL: ContextVar[ApprovalContext | None] = ContextVar("devprompt_mcp_approval", default=None)
@@ -44,6 +76,23 @@ async def approve_tool_call(_context: Any, _agent: Any, tool: Any) -> bool:
     name = str(getattr(tool, "name", "") or "")
     if ctx is None:
         emit("mcp.approval_denied", tool=name, reason="no_context")
+        return False
+    if ctx.policy is not None:
+        risk = _tool_risk(tool)
+        decision = ctx.policy.authorize(PermissionRequest(tool=name, risk=risk))
+        if decision.allowed:
+            emit(
+                "mcp.approval_allowed",
+                tool=name,
+                risk=risk.value,
+                reason=decision.reason,
+            )
+            return True
+        if not decision.needs_approval:
+            emit("mcp.approval_denied", tool=name, reason=decision.reason)
+            return False
+    if ctx.broker is None:
+        emit("mcp.approval_denied", tool=name, reason="no_broker")
         return False
     try:
         item = await ctx.broker.ask(

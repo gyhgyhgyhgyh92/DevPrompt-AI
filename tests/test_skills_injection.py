@@ -48,3 +48,27 @@ async def test_budget_truncates_body(svc, monkeypatch: pytest.MonkeyPatch) -> No
     await svc.update_settings({"skills": [{"name": "大技能", "body": "x" * 500}]})
     block = await svc._skill_block("大技能")  # noqa: SLF001
     assert block == ""  # 预算装不下 → 整条丢弃，不半截注入
+
+
+async def test_selected_skill_names_recorded_on_session(svc) -> None:  # type: ignore[no-untyped-def]
+    """命中技能要写进会话（评测 payload 的 skill_names 据此核对注入）。"""
+    from devprompt_ai.domain.models import FlowSession
+
+    await svc.update_settings(
+        {
+            "skills": [
+                {
+                    "name": "接口规范",
+                    "description": "统一返回结构",
+                    "body": "所有接口返回 {code,data}",
+                }
+            ]
+        }
+    )
+    session = FlowSession(session_id="s-skill", user_id="local", state="GENERATING", data={})
+    await svc._skill_block("按接口规范新增一个查询接口", session=session)  # noqa: SLF001
+    assert session.data["skill_names"] == ["接口规范"]
+
+    session2 = FlowSession(session_id="s-none", user_id="local", state="GENERATING", data={})
+    await svc._skill_block("把按钮改成蓝色", session=session2)  # noqa: SLF001
+    assert "skill_names" not in session2.data

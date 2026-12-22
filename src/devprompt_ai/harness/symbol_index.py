@@ -139,6 +139,4 @@ class SymbolIndexer:
         except Exception:  # noqa: BLE001 - 清理失败保留旧行，下轮重试
             logger.warning("rag.index_cleanup_failed", exc_info=True)
             return IndexReport(total=len(cards), embedded=embedded, failed=True)
-        return IndexReport(
-            total=len(cards), embedded=embedded, deleted=deleted, failed=False
-        )
+        return IndexReport(total=len(cards), embedded=embedded, deleted=deleted, failed=False)

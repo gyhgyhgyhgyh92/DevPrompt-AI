@@ -50,9 +50,7 @@ async def test_symbol_index_roundtrip_with_pgvector(pg_pool: Any) -> None:
             [build_symbol_card(_symbols()[0], ["SubmitButton", "UserTable"])]
         )
     )[0]
-    hits = await store.search(
-        "code", "/project", query, limit=3, min_score=0.5, model="fake"
-    )
+    hits = await store.search("code", "/project", query, limit=3, min_score=0.5, model="fake")
     assert [hit.meta["name"] for hit in hits] == ["SubmitButton"]
 
     third = await indexer.ensure("/project", _symbols()[:2])

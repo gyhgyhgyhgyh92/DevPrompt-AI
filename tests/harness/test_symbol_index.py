@@ -22,17 +22,13 @@ class FakeStore:
     async def load_hashes(self, namespace: str, scope: str) -> dict[str, str]:
         return dict(self.hashes)
 
-    async def upsert_many(
-        self, namespace: str, scope: str, rows: list[tuple[Any, ...]]
-    ) -> int:
+    async def upsert_many(self, namespace: str, scope: str, rows: list[tuple[Any, ...]]) -> int:
         for row in rows:
             self.hashes[str(row[0])] = str(row[3])
             self.rows.append(row)
         return len(rows)
 
-    async def delete_missing(
-        self, namespace: str, scope: str, keep_ids: list[str]
-    ) -> int:
+    async def delete_missing(self, namespace: str, scope: str, keep_ids: list[str]) -> int:
         self.deleted = list(keep_ids)
         return 0
 

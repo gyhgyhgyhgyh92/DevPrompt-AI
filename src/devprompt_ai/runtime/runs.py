@@ -188,6 +188,7 @@ class RunManager:
                     session_id=session_id,
                     run_id=run_id,
                     timeout_s=float(getattr(config, "mcp_approval_timeout_seconds", 60.0)),
+                    policy=getattr(self._service, "permission_policy", None),
                 )
             )
             if self._interventions is not None

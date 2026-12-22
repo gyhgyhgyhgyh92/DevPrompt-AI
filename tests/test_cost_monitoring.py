@@ -25,6 +25,7 @@ from devprompt_ai.domain.decision.port import (
     VariantScore,
 )
 from devprompt_ai.domain.generate.ports import (
+    Claim,
     GenerationContext,
     VariantDraft,
 )
@@ -135,7 +136,23 @@ class FakeGenerator:
         self, ctx: GenerationContext, locale: str = "zh-CN", *, fallback: bool = False
     ) -> VariantDraft:
         add_llm_tokens(self.llm_tokens_per_call)
-        return VariantDraft(title="t", body="b", changes=["x"], fallback=fallback)
+        body = (
+            "## 一、定位文件与组件\n`src/ui/button.tsx` 的 SubmitButton。\n"
+            "## 二、实施修改\n"
+            "原代码：`export function SubmitButton()` → "
+            "新代码：`export function SubmitButton() { return <button/> }`\n"
+            "## 三、一致性检查\n未取证到项目令牌定义。\n"
+            "## 四、输出要求\n"
+            "验收步骤：rg SubmitButton src/ui/button.tsx；测试：pnpm test；页面确认：无。\n"
+            "影响面文件清单：src/ui/button.tsx。\n回滚方式：git checkout -- src/ui/button.tsx。\n"
+        )
+        return VariantDraft(
+            title="t",
+            body=body,
+            changes=["修改 SubmitButton"],
+            claims=[Claim(kind="file", target="src/ui/button.tsx", note="", negates=None)],
+            fallback=fallback,
+        )
 
     async def answer(self, ctx: GenerationContext, locale: str = "zh-CN") -> str:
         add_llm_tokens(self.llm_tokens_per_call)

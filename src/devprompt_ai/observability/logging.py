@@ -39,6 +39,8 @@ EVENT_NAMES: Final[frozenset[str]] = frozenset(
         # 回答偏好采集（2026-11-23）：只记选项/默认/自由输入等计数，不记答案原文
         "clarification.answer_classified",
         "followup.guardrail",
+        "followup.manual_target_applied",
+        "followup.manual_target_invalid",
         "followup.clarifications_invalidated",
         "followup.escaped",
         "decision.tools_unsupported",
@@ -72,14 +74,18 @@ EVENT_NAMES: Final[frozenset[str]] = frozenset(
         "mcp.approval_requested",
         "mcp.approval_timeout",
         "mcp.approval_denied",
+        "mcp.approval_allowed",
+        "delegation.permission_denied",
         "evidence.reused",
         "evidence.stale_reprobe",
         "evidence.target_changed",
         "generate.fallback",
+        "generate.repair",
         # 生成/决策调用失败留痕（2026-11-15）：此前只能靠「trace 少一条 response」推断
         "llm.error",
         # 排序失败回退分数第一名（2026-11-15）：降级可见，不静默
         "decision.rank_degraded",
+        "decision.rank_exact",
         "evidence.claim_uncovered",
         "evidence.claim_undeclared",
         "evidence.anchor_invalid",

@@ -14,6 +14,46 @@ def test_validate_passes_on_defaults() -> None:
     AppConfig(_env_file=None).validate()  # type: ignore[call-arg]  # 不抛即过
 
 
+def test_permission_policy_defaults_and_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    from devprompt_ai.domain.permissions import ApprovalMode
+
+    default = AppConfig(_env_file=None).permission_policy()  # type: ignore[call-arg]
+    assert default.mode is ApprovalMode.MANUAL
+    assert default.allowlist == set()
+    assert default.path_grants == set()
+
+    monkeypatch.setenv("PERMISSION_MODE", "bypass")
+    monkeypatch.setenv("PERMISSION_ALLOWLIST", "delegate:patcher, read_file")
+    monkeypatch.setenv("PERMISSION_PATH_GRANTS", "src/")
+    cfg = AppConfig(_env_file=None)  # type: ignore[call-arg]
+    policy = cfg.permission_policy()
+    assert policy.mode is ApprovalMode.BYPASS
+    assert policy.allowlist == {"delegate:patcher", "read_file"}
+    assert policy.path_grants == {"src/"}
+
+
+def test_permission_policy_from_local_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from devprompt_ai.domain.permissions import ApprovalMode
+    from devprompt_ai.memory.settings_store import write_process_settings
+
+    settings_file = tmp_path / "settings.json"
+    monkeypatch.setenv("DEVPROMPT_SETTINGS_FILE", str(settings_file))
+    write_process_settings(
+        {
+            "permission_mode": "auto-safe",
+            "permission_allowlist": "search",
+            "permission_path_grants": "src/",
+        }
+    )
+    cfg = AppConfig(_env_file=None)  # type: ignore[call-arg]
+    policy = cfg.permission_policy()
+    assert policy.mode is ApprovalMode.AUTO_SAFE
+    assert policy.allowlist == {"search"}
+    assert policy.path_grants == {"src/"}
+
+
 # ---------- 本地设置加载链（T6-11：init > env > 本地设置 > .env > 默认值） ----------
 
 

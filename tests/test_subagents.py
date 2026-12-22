@@ -19,7 +19,7 @@ from devprompt_ai.domain.permissions import (
     Risk,
 )
 from devprompt_ai.harness.worktree import branch_name, create_args, worktree_path
-from devprompt_ai.runtime.coordinator import DelegationCoordinator
+from devprompt_ai.runtime.coordinator import DelegationCoordinator, DelegationDeniedError
 
 
 def _order(
@@ -137,6 +137,51 @@ async def test_coordinator_registers_and_releases_files() -> None:
 
     assert await coordinator.run(_order(), worker) == "o1"
     assert coordinator.inflight == frozenset(), "结束后必须释放占位"
+
+
+async def test_coordinator_policy_allows_readonly_denies_write_by_default() -> None:
+    policy = PermissionPolicy(mode=ApprovalMode.MANUAL)
+    coordinator = DelegationCoordinator(policy_provider=lambda: policy)
+
+    async def worker(order: WorkOrder) -> str:
+        return order.id
+
+    assert coordinator.can_run(_order()) is True
+    assert await coordinator.run(_order(), worker) == "o1"
+
+    patch = _order(profile="patcher", files=("src/a.py",))
+    assert coordinator.can_run(patch) is False
+    with pytest.raises(DelegationDeniedError) as caught:
+        await coordinator.run(patch, worker)
+    assert caught.value.reason == "manual-approval"
+    assert coordinator.inflight == frozenset()
+
+
+async def test_coordinator_policy_grants_write_via_mode_allowlist_and_paths() -> None:
+    patch = _order(profile="patcher", files=("src/ui/a.tsx", "src/ui/b.tsx"))
+
+    async def worker(order: WorkOrder) -> str:
+        return order.id
+
+    for policy in (
+        PermissionPolicy(mode=ApprovalMode.BYPASS),
+        PermissionPolicy(mode=ApprovalMode.MANUAL, allowlist={"delegate:patcher"}),
+        PermissionPolicy(mode=ApprovalMode.MANUAL, path_grants={"src/ui/"}),
+    ):
+        coordinator = DelegationCoordinator(policy_provider=lambda p=policy: p)
+        assert coordinator.can_run(patch) is True
+        assert await coordinator.run(patch, worker) == "o1"
+
+    partial = PermissionPolicy(mode=ApprovalMode.MANUAL, path_grants={"src/ui/a.tsx"})
+    denied = DelegationCoordinator(policy_provider=lambda: partial)
+    assert denied.can_run(patch) is False
+
+    auto_safe = PermissionPolicy(mode=ApprovalMode.AUTO_SAFE)
+    assert DelegationCoordinator(policy_provider=lambda: auto_safe).can_run(patch) is False
+
+    denied_pattern = PermissionPolicy(mode=ApprovalMode.BYPASS)
+    bad = _order(profile="patcher", files=("rm -rf /",))
+    assert DelegationCoordinator(policy_provider=lambda: denied_pattern).can_run(bad) is False
 
     assert coordinator.can_run(_order(profile="unknown")) is False
 

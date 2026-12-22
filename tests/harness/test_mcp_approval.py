@@ -6,6 +6,7 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+from devprompt_ai.domain.permissions import ApprovalMode, PermissionPolicy
 from devprompt_ai.harness.mcp.approval import (
     ApprovalContext,
     approve_tool_call,
@@ -60,3 +61,73 @@ def test_deny_and_timeout_block() -> None:
             assert broker.asked == 1
         finally:
             reset_approval_context(token)
+
+
+def _tool_with_annotations(name: str, **annotations: object) -> SimpleNamespace:
+    return SimpleNamespace(name=name, annotations=SimpleNamespace(**annotations))
+
+
+def test_policy_allowlist_and_auto_safe_skip_broker() -> None:
+    cases = [
+        (
+            PermissionPolicy(mode=ApprovalMode.MANUAL, allowlist={"read_file"}),
+            _tool("read_file"),
+        ),
+        (
+            PermissionPolicy(mode=ApprovalMode.AUTO_SAFE),
+            _tool_with_annotations("search", readOnlyHint=True),
+        ),
+    ]
+    for policy, tool in cases:
+        broker = FakeBroker("deny")
+        token = set_approval_context(ApprovalContext(broker=broker, session_id="s1", policy=policy))
+        try:
+            assert _run(approve_tool_call(None, None, tool)) is True
+            assert broker.asked == 0
+        finally:
+            reset_approval_context(token)
+
+
+def test_policy_unknown_and_destructive_tools_still_ask() -> None:
+    policy = PermissionPolicy(mode=ApprovalMode.AUTO_SAFE)
+    for tool in (
+        _tool("write_file"),
+        _tool_with_annotations("remove_all", destructiveHint=True, readOnlyHint=True),
+    ):
+        broker = FakeBroker("approve")
+        token = set_approval_context(ApprovalContext(broker=broker, session_id="s1", policy=policy))
+        try:
+            assert _run(approve_tool_call(None, None, tool)) is True
+            assert broker.asked == 1
+        finally:
+            reset_approval_context(token)
+
+
+def test_policy_bypass_cannot_skip_unconditional_tool() -> None:
+    broker = FakeBroker("approve")
+    token = set_approval_context(
+        ApprovalContext(
+            broker=broker,
+            session_id="s1",
+            policy=PermissionPolicy(mode=ApprovalMode.BYPASS),
+        )
+    )
+    try:
+        assert _run(approve_tool_call(None, None, _tool("js_eval"))) is True
+        assert broker.asked == 1
+    finally:
+        reset_approval_context(token)
+
+
+def test_policy_needs_approval_without_broker_denies() -> None:
+    token = set_approval_context(
+        ApprovalContext(
+            broker=None,
+            session_id="s1",
+            policy=PermissionPolicy(mode=ApprovalMode.MANUAL),
+        )
+    )
+    try:
+        assert _run(approve_tool_call(None, None, _tool("write_file"))) is False
+    finally:
+        reset_approval_context(token)

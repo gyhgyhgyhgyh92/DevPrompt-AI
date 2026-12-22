@@ -6,7 +6,7 @@
 用户既有数据（pg0 实例是新建的，hindsight 库同样为空）。
 
 用法：
-    uv run python scripts/verify_memory_e2e.py [--timeout 180] [--keep]
+    uv run python scripts/verify_memory_e2e.py [--timeout 180] [--keep] [--concurrent 4]
 
 退出码：0 全过；1 有断言失败；2 基础设施起不来（pg0 / Hindsight）。
 """
@@ -242,10 +242,94 @@ async def _exercise(memory: HindsightMemory, bank: str, report: Report, budget_s
     )
 
 
+async def _exercise_concurrent(
+    memory: HindsightMemory, bank: str, report: Report, budget_s: float, count: int
+) -> None:
+    """opt-in 并发验证：并发 retain 唯一标记 → 全部可见 → 并发召回不报错。"""
+    run_id = uuid.uuid4().hex[:8]
+    markers = [f"CONC-{run_id}-{index}" for index in range(count)]
+    # 每条内容彼此不同：Hindsight 的事实抽取会改写原文（标记常被丢弃），
+    # 并发写入是否成功只能按「条目数与文本互异」判定，不能按原串命中。
+    texts = [
+        f"{marker}：项目规范第 {index} 号条目规定组件 {index} 使用包管理器 pnpm {index}。"
+        for index, marker in enumerate(markers)
+    ]
+    started = time.monotonic()
+    retained = await asyncio.gather(
+        *(
+            memory.aretain(
+                bank, _candidate(text, session_id=f"e2e-c-{run_id}-{index}", turn=index + 1)
+            )
+            for index, text in enumerate(texts)
+        )
+    )
+    report.add(
+        f"并发写入 retain×{count}",
+        all(retained),
+        f"成功 {sum(bool(x) for x in retained)}/{count}",
+        int((time.monotonic() - started) * 1000),
+    )
+    if not all(retained):
+        return
+
+    async def all_visible() -> bool:
+        listed = await memory.alist(bank, limit=200)
+        texts_seen = {item.text.strip() for item in listed if item.text.strip()}
+        # 抽取会改写原文，不能按标记判命中：按条数与互异性判「都写进去了且可列出」。
+        return len(texts_seen) >= count
+
+    started = time.monotonic()
+    visible = await wait_for(all_visible, budget_s=budget_s)
+    listed_now = await memory.alist(bank, limit=200)
+    hit = sum(1 for marker in markers if any(marker in item.text for item in listed_now))
+    report.add(
+        "并发写入全部可见 alist",
+        bool(visible),
+        f"可列出 {len({item.text.strip() for item in listed_now})} 条（原标记命中 {hit}/{count}）",
+        int((time.monotonic() - started) * 1000),
+    )
+    started = time.monotonic()
+    recalls = await asyncio.gather(
+        *(
+            memory.arecall(bank, "项目规范使用什么包管理器", max_tokens=500)
+            for _ in range(min(3, count))
+        )
+    )
+    report.add(
+        "并发召回 arecall",
+        all(isinstance(items, list) for items in recalls),
+        f"并发 {len(recalls)} 次",
+        int((time.monotonic() - started) * 1000),
+    )
+
+
+async def _run_exercises(
+    memory: HindsightMemory,
+    bank: str,
+    report: Report,
+    budget_s: float,
+    concurrent: int,
+) -> None:
+    """串行链路与可选并发场景共用同一事件循环（Hindsight 客户端绑定 loop）。"""
+    try:
+        await _exercise(memory, bank, report, budget_s)
+        if concurrent > 0:
+            await _exercise_concurrent(memory, f"{bank}-concurrent", report, budget_s, concurrent)
+    finally:
+        with contextlib.suppress(Exception):
+            await memory.aclose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="DevPrompt AI 记忆端到端验证")
     parser.add_argument("--timeout", type=float, default=180.0, help="等待索引/服务的秒数")
     parser.add_argument("--keep", action="store_true", help="保留临时数据目录便于排查")
+    parser.add_argument(
+        "--concurrent",
+        type=int,
+        default=0,
+        help="可选并发写场景条数（默认 0 保持串行）",
+    )
     args = parser.parse_args(argv)
 
     if hasattr(sys.stdout, "reconfigure"):
@@ -258,10 +342,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     workdir = tempfile.mkdtemp(prefix="devprompt-e2e-")
-    pg = Pg0Process(Pg0Config(data_dir=f"{workdir}/pg"))
+    run_id = uuid.uuid4().hex[:8]
+    # 实例名带随机后缀：避免与其它 pg0 实例（默认名 devprompt）抢端口/元数据
+    pg = Pg0Process(Pg0Config(data_dir=f"{workdir}/pg", name=f"devprompt-e2e-{run_id}"))
     process: HindsightProcess | None = None
     memory: HindsightMemory | None = None
-    bank = f"e2e-{uuid.uuid4().hex[:8]}"
+    bank = f"e2e-{run_id}"
     report = Report()
 
     try:
@@ -297,11 +383,8 @@ def main(argv: list[str] | None = None) -> int:
             timeout_seconds=max(60.0, args.timeout / 2),
             api_key=cfg.memory_api_key or None,
         )
-        asyncio.run(_exercise(memory, bank, report, args.timeout))
+        asyncio.run(_run_exercises(memory, bank, report, args.timeout, args.concurrent))
     finally:
-        if memory is not None:
-            with contextlib.suppress(Exception):  # 收尾失败不影响结论
-                asyncio.run(memory.aclose())
         if process is not None:
             process.stop()
         pg.stop()

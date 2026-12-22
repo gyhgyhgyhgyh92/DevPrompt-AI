@@ -75,7 +75,8 @@ async def test_read_only_orders_run_concurrently() -> None:
     assert all(item["status"] == "ok" for item in results.values())
 
 
-async def test_write_orders_are_serialized() -> None:
+async def test_write_orders_are_serialized(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("PERMISSION_MODE", "bypass")
     svc = _service()
     session = _session()
     orders = [

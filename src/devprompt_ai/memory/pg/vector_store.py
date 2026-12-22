@@ -79,9 +79,7 @@ class PgVectorStore:
         )
         return {str(row["source_id"]): str(row["content_hash"]) for row in rows}
 
-    async def upsert_many(
-        self, namespace: str, scope: str, rows: Sequence[VectorRow]
-    ) -> int:
+    async def upsert_many(self, namespace: str, scope: str, rows: Sequence[VectorRow]) -> int:
         if not rows:
             return 0
         await self._pool.executemany(
@@ -101,9 +99,7 @@ class PgVectorStore:
         )
         return len(rows)
 
-    async def delete_missing(
-        self, namespace: str, scope: str, keep_ids: Sequence[str]
-    ) -> int:
+    async def delete_missing(self, namespace: str, scope: str, keep_ids: Sequence[str]) -> int:
         """清理已从符号表/历史中消失的行；``keep_ids`` 为空时清空该 scope。"""
         status = await self._pool.execute(
             "DELETE FROM vector_entries"

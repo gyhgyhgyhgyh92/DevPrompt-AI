@@ -790,38 +790,43 @@ async def _structured_once(
             latency_ms=int((time.monotonic() - started) * 1000),
         )
         return parsed
-    # 纠偏重试一次：把首轮输出与解析失败原因回喂，要求修正为纯 JSON
-    retry_input = (
-        f"{user}\n\n你上一轮输出无法解析为符合 Schema 的 JSON，原样如下：\n{raw[:2000]}\n\n"
-        "请修正：只输出一个符合 Schema 的 JSON 对象，无围栏无解释。"
-    )
-    try:
-        result2 = await asyncio.wait_for(
-            Runner.run(agent, retry_input, max_turns=1), timeout=timeout
+    # 纠偏重试：把首轮输出与解析失败原因回喂，要求修正为纯 JSON。
+    attempts = 3 if purpose == "generate" else 2
+    last_raw = raw
+    for _attempt in range(1, attempts):
+        retry_input = (
+            f"{user}\n\n你上一轮输出无法解析为符合 Schema 的 JSON，原样如下：\n"
+            f"{last_raw[:2000]}\n\n"
+            "请修正：只输出一个符合 Schema 的 JSON 对象，无围栏无解释。"
         )
-    except Exception as exc:
+        try:
+            result_next = await asyncio.wait_for(
+                Runner.run(agent, retry_input, max_turns=1), timeout=timeout
+            )
+        except Exception as exc:
+            await _record_routing_stat(
+                cfg,
+                task_kind=_PURPOSE_TASK_KIND.get(purpose, "generate"),
+                success=False,
+                latency_ms=int((time.monotonic() - started) * 1000),
+            )
+            raise _llm_failure_error(exc, cfg, output_type) from exc
+        _record_usage(_usage_of(result_next))
+        last_raw = str(result_next.final_output)
+        parsed2 = _parse_model(output_type, last_raw)
         await _record_routing_stat(
             cfg,
             task_kind=_PURPOSE_TASK_KIND.get(purpose, "generate"),
-            success=False,
+            success=parsed2 is not None,
             latency_ms=int((time.monotonic() - started) * 1000),
         )
-        raise _llm_failure_error(exc, cfg, output_type) from exc
-    _record_usage(_usage_of(result2))
-    parsed2 = _parse_model(output_type, str(result2.final_output))
-    await _record_routing_stat(
-        cfg,
-        task_kind=_PURPOSE_TASK_KIND.get(purpose, "generate"),
-        success=parsed2 is not None,
-        latency_ms=int((time.monotonic() - started) * 1000),
+        if parsed2 is not None:
+            return parsed2
+    raise GenerationError(
+        "LLM 多次输出均无法解析为约定 JSON 结构",
+        code=4003,
+        context={"model": cfg.llm_model, "output_type": output_type.__name__},
     )
-    if parsed2 is None:
-        raise GenerationError(
-            "LLM 两次输出均无法解析为约定 JSON 结构",
-            code=4003,
-            context={"model": cfg.llm_model, "output_type": output_type.__name__},
-        )
-    return parsed2
 
 
 def _assert_request_budget(
@@ -1118,7 +1123,10 @@ def classify_llm_failure(exc: BaseException) -> tuple[str, int] | None:
 
 #: 场景 → 用户可读文案（前端另持本地化文案表，此处供日志与 message 使用）
 _LLM_FAILURE_MESSAGES: Final[dict[str, str]] = {
-    "timeout": "LLM 调用超时，请稍后重试或调大 LLM_TIMEOUT",
+    "timeout": (
+        "LLM 调用超时，请检查本地模型负载/网络，或按阶段调大对应超时配置"
+        "（LLM_TIMEOUT / LLM_PROBE_TIMEOUT / LLM_RANK_TIMEOUT / LLM_GENERATE_TIMEOUT）"
+    ),
     "rate_limit": "供应商限流，请稍后重试",
     "insufficient_quota": "供应商余额或配额不足，请充值后重试",
     "invalid_api_key": "LLM 鉴权失败，请检查 API Key 是否正确",

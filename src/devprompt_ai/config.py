@@ -28,6 +28,7 @@ from devprompt_ai.domain.model_spec import (
     max_context_length_of,
     resolve_api_mode,
 )
+from devprompt_ai.domain.permissions import ApprovalMode, PermissionPolicy
 
 # settings.json model_service 段键 → AppConfig 字段名（F-604 契约键与配置键分离）
 MODEL_KEY_MAP: dict[str, str] = {
@@ -84,6 +85,10 @@ class _LocalSettingsSource(PydanticBaseSettingsSource):
             "memory_llm_model",
             "memory_dream_interval",
         ):
+            if key in local.get("process", {}):
+                values[key] = local["process"][key]
+        # 权限策略（2026-12-19）：MCP 审批 / 委派工单共用
+        for key in ("permission_mode", "permission_allowlist", "permission_path_grants"):
             if key in local.get("process", {}):
                 values[key] = local["process"][key]
         return values
@@ -146,6 +151,7 @@ class AppConfig(BaseSettings):
     context_window_tokens: int = 1_000_000
     # 仓库符号图（⑤）：首次检索会扫全仓 Python 文件，默认关闭；在自己的项目上实测后再开。
     repo_graph_enabled: bool = False
+    task_first_code_enabled: bool = True
     # 认知账本（B15）：每轮注入只读状态快照；默认关闭，实测后再开。
     context_ledger_enabled: bool = False
     # 多模型路由（G2–G6）：按 purpose 从 settings 注册表选模型，bandit 在线学习，
@@ -192,6 +198,13 @@ class AppConfig(BaseSettings):
     mcp_connect_timeout_seconds: float = 10.0
     #: 工具调用人工审批超时：超时按拒绝处理（不得死等）。
     mcp_approval_timeout_seconds: float = 60.0
+    # ---- 权限策略（2026-12-19）：MCP 工具审批 + 委派工单共用 ----
+    #: manual（默认，全部需人工审批）/ auto-safe（只读工具免问）/ bypass（免问，仍守 deny 底线）
+    permission_mode: Literal["manual", "auto-safe", "bypass"] = "manual"
+    #: 免审批工具白名单，逗号分隔；委派写工单可用 `delegate:<profile>` 放行
+    permission_allowlist: str = ""
+    #: 委派写工单允许的路径前缀（逗号分隔）；全部 scope 命中才放行
+    permission_path_grants: str = ""
     # ---- Memory（2026-11-30）：Hindsight 双层记忆（日常层 + curated 长期层）----
     #: 总开关：开启后尝试拉起 Hindsight；本机缺少服务端时进入 ``memory_disabled``，
     #: 主功能不受影响（离线降级，计划 §7 已显式承认）。
@@ -349,6 +362,16 @@ class AppConfig(BaseSettings):
     def skill_roots(self) -> list[str]:
         """技能根目录列表：环境变量用逗号分隔（避免 JSON 数组解析坑）。"""
         return [part.strip() for part in self.skills_dirs.split(",") if part.strip()]
+
+    def permission_policy(self) -> PermissionPolicy:
+        """构造权限策略（默认 MANUAL + 空集 ≡ 全部需人工审批的既有行为）。"""
+        allowlist = {part.strip() for part in self.permission_allowlist.split(",") if part.strip()}
+        grants = {part.strip() for part in self.permission_path_grants.split(",") if part.strip()}
+        return PermissionPolicy(
+            mode=ApprovalMode(self.permission_mode),
+            allowlist=allowlist,
+            path_grants=grants,
+        )
 
     def runtime_window(self) -> int:
         """运行时上下文窗口：条目档位优先，未登记回落全局窗口。

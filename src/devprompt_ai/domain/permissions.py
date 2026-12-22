@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Final
@@ -72,7 +73,7 @@ class PermissionPolicy:
         if self.is_denied(request):
             return PermissionDecision(False, False, "denied-pattern")
 
-        if request.tool in UNCONDITIONAL_TOOLS and self.mode is not ApprovalMode.BYPASS:
+        if request.tool in UNCONDITIONAL_TOOLS:
             return PermissionDecision(False, True, "unconditional-tool")
 
         if self.mode is ApprovalMode.BYPASS:
@@ -100,6 +101,30 @@ class PermissionPolicy:
     def recheck_after_edit(self, request: PermissionRequest) -> PermissionDecision:
         """审批中被修改过的输入必须**重新**跑全部 deny 门（D5）。"""
         return self.authorize(request)
+
+    def authorize_work_order(
+        self, *, profile: str, write: bool, scope_files: Sequence[str]
+    ) -> PermissionDecision:
+        """委派工单权限门：只读 profile 维持现状放行，写工单默认 fail-closed。
+
+        协调器没有人工审批通道（needs_approval 一律视为拒绝），因此写工单只有
+        BYPASS、`delegate:<profile>` 白名单或全部 scope 命中路径许可时放行。
+        """
+        if not write:
+            return PermissionDecision(True, False, "readonly-profile")
+        for path in scope_files:
+            if self.is_denied(PermissionRequest(tool="delegate", path=path)):
+                return PermissionDecision(False, False, "denied-pattern")
+        if self.mode is ApprovalMode.BYPASS:
+            return PermissionDecision(True, False, "bypass")
+        if f"delegate:{profile}" in self.allowlist:
+            return PermissionDecision(True, False, "allowlist")
+        if scope_files and all(
+            path in self.file_approvals or any(path.startswith(grant) for grant in self.path_grants)
+            for path in scope_files
+        ):
+            return PermissionDecision(True, False, "path-grant")
+        return PermissionDecision(False, True, "manual-approval")
 
     def remember_bash(self, prefix: str) -> None:
         if prefix.strip():

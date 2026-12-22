@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -253,3 +254,27 @@ class GuardrailState:
         """用户裁决「继续追问」后清零。"""
         self.rounds = 0
         self.cost_tokens = 0
+
+
+_PURE_QUESTION_RE = re.compile(
+    r"(为什么|为何|什么|区别|差异|取舍|注意点|思路|原理|吗|呢|是否|怎么选|怎么理解)"
+)
+_REQUEST_RE = re.compile(
+    r"(请|帮我|麻烦|修改|新增|添加|删除|移除|修复|重构|补全|统一|改成|改为|换成|替换|"
+    r"生成|编写|优化|调整|更新|创建|实现一下|加一个|加个|去掉|升级|"
+    r"把[^。！？?]{0,20}?(?:改|加|删|换|修|补|统一|优化|移动|移掉))"
+)
+
+
+def looks_like_pure_question(sentence: str) -> bool:
+    """纯问答/解释意图（问原因、取舍、注意点等，不带修改/产出请求）。
+
+    仅作首轮 reply 路由的确定性护栏：模型 planner 在首轮易被「要产出方案」规则带偏；
+    带请求动词（请/帮我/修改/把…改…）一律不判纯问答，交回 planner/常规流程。
+    """
+    text = (sentence or "").strip()
+    if not text or not re.search(r"[？?]\s*$", text):
+        return False
+    if _REQUEST_RE.search(text):
+        return False
+    return _PURE_QUESTION_RE.search(text) is not None

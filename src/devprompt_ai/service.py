@@ -10,6 +10,7 @@ import difflib
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from collections import OrderedDict
@@ -87,8 +88,9 @@ from devprompt_ai.domain.decision.followup import (
     answered_headers,
     build_unknowns,
     lint_questions,
+    looks_like_pure_question,
 )
-from devprompt_ai.domain.decision.port import DecisionPort, FactProbeOutput
+from devprompt_ai.domain.decision.port import DecisionPort, FactProbeOutput, NextActionOutput
 from devprompt_ai.domain.delivery import DeliveryInput, DeliveryVerdict, evaluate_delivery
 from devprompt_ai.domain.delivery.attribution import Attribution
 from devprompt_ai.domain.delivery.structural import check_structural
@@ -108,7 +110,12 @@ from devprompt_ai.domain.errors import (
     StateError,
 )
 from devprompt_ai.domain.generate.anchors import Anchor, extract_anchors, verify_anchors
-from devprompt_ai.domain.generate.claims import CLAIM_COVERAGE_MIN
+from devprompt_ai.domain.generate.claims import (
+    CLAIM_COVERAGE_MIN,
+    extract_claim_paths,
+    verify_claim_targets,
+)
+from devprompt_ai.domain.generate.plan_quality import diagnose_code_draft
 from devprompt_ai.domain.generate.ports import (
     GeneratePort,
     GenerationContext,
@@ -207,7 +214,7 @@ from devprompt_ai.memory.settings_store import (
     write_process_settings,
 )
 from devprompt_ai.observability.logging import emit, emit_error, emit_warning, set_telemetry
-from devprompt_ai.runtime.coordinator import DelegationCoordinator
+from devprompt_ai.runtime.coordinator import DelegationCoordinator, DelegationDeniedError
 from devprompt_ai.state import FlowState, hop, start_turn, transition
 
 logger = logging.getLogger("devprompt.flow")
@@ -416,6 +423,29 @@ def _unknown_from(raw: dict[str, Any]) -> UnknownItem:
     )
 
 
+def _normalize_rel_path(value: str) -> str:
+    path = (value or "").strip().strip("`").replace("\\", "/")
+    path = re.sub(r"/{2,}", "/", path)
+    while path.startswith("./"):
+        path = path[2:]
+    return path.lstrip("/")
+
+
+def _parse_manual_target(answer: object) -> tuple[str, str] | None:
+    """Parse ``symbol@relative/path`` from a manual-target clarification answer."""
+    raw = str(answer or "").strip().strip("`")
+    if "@" not in raw:
+        return None
+    symbol, path = raw.rsplit("@", 1)
+    symbol = symbol.strip().strip("`").strip()
+    path = path.strip().strip("`").replace("\\", "/").lstrip("./")
+    if not symbol or not path or path.startswith("/") or ":" in path:
+        return None
+    if any(part == ".." for part in path.split("/")):
+        return None
+    return symbol, path
+
+
 def _catalog_item_view(item: ModelCatalogItem) -> dict[str, Any]:
     """目录条目 → 契约视图（tiers 转 list；字段名与 `ModelCatalogItem` 契约一致）。"""
     return {
@@ -514,8 +544,10 @@ class ForgeService:
             )
         #: 阶段7 周期 checkpoint 出口：runtime 装配时注入（写 run_events），None 时跳过
         self.checkpoint_sink: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None
+        #: 权限策略（2026-12-19）：MCP 审批与委派工单共用；默认 MANUAL 保持旧行为
+        self._permission_policy = cfg.permission_policy()
         #: 阶段9 委派调度：分池信号量 + 文件占位 + 去重（服务级实例，跨会话共享容量）
-        self._coordinator = DelegationCoordinator()
+        self._coordinator = DelegationCoordinator(policy_provider=lambda: self._permission_policy)
         self._runner = runner
         self._reader = reader
         self._generator = generator
@@ -1179,10 +1211,12 @@ class ForgeService:
             session.data["facts"] = []
             session.data["facts_mtime_digest"] = ""
             emit("evidence.target_changed", request_id=request_id)
-        if existing_facts and existing_digest and not target_switched:
-            if existing_digest != digest:
+        if existing_facts and not target_switched:
+            digest_changed = bool(existing_digest) and existing_digest != digest
+            digest_reusable = not existing_digest and not digest
+            if digest_changed:
                 emit("evidence.stale_reprobe", request_id=request_id)
-            elif session.data.get("target"):
+            elif session.data.get("target") and (existing_digest or digest_reusable):
                 emit("evidence.reused", count=len(existing_facts), request_id=request_id)
                 passed = sum(1 for f in existing_facts if f.get("passed"))
                 await _notify(
@@ -1229,8 +1263,15 @@ class ForgeService:
             for c in result.candidates
         ]
 
-        if result.manual_required:
+        if result.manual_required and not result.candidates:
             # slots dataclass 无 __dict__，序列化必须走 asdict（计划 §6.2 注意事项）
+            target_options = tuple(
+                UnknownOption(
+                    label=f"{cand.name}@{cand.path}",
+                    description=f"候选：{cand.path}",
+                )
+                for cand in result.candidates[:3]
+            )
             item = UnknownItem(
                 key="manual_target",
                 reason=tr(
@@ -1238,8 +1279,10 @@ class ForgeService:
                     _session_locale(session),
                     matched=result.total_matched,
                 ),
-                best_guess="",
+                best_guess=target_options[0].label if target_options else "",
                 ask=tr("clarify.manual_ask", _session_locale(session)),
+                header="目标",
+                options=target_options,
             )
             session.data["unknowns"] = [dataclasses.asdict(item)]
             await _notify(
@@ -1252,6 +1295,28 @@ class ForgeService:
             return False
 
         top = await self._rank_top(session, result.candidates)
+        return await self._apply_target(
+            session,
+            top,
+            sentence=sentence,
+            project_root=project_root,
+            digest=digest,
+            request_id=request_id,
+            progress=progress,
+        )
+
+    async def _apply_target(
+        self,
+        session: FlowSession,
+        top: Candidate,
+        *,
+        sentence: str,
+        project_root: str,
+        digest: str,
+        request_id: str,
+        progress: ProgressSink | None = None,
+    ) -> bool:
+        """定位目标、取证并写入会话（retrieve 与 manual_target 重检索共用）。"""
         symbol = Symbol(name=top.name, path=top.path, line=top.line, kind="function")
         runner, reader = self._traced(progress, project_root, lambda: session.state)
         location = await locate_symbol(symbol, runner, reader, root=project_root, sentence=sentence)
@@ -1281,12 +1346,13 @@ class ForgeService:
             }
             for f in facts
         ]
-        session.data["target"] = {"name": top.name, "path": top.path, "line": top.line}
-        # 四段式方案的两路证据（2026-11-11）：目标代码片段与设计令牌。
-        # 只走生成层，不进 facts_summary —— 后者同时被研判与打分消费（MUST-09）。
+        session.data["target"] = {
+            "name": top.name,
+            "path": top.path,
+            "line": top.line or location.definition_line,
+        }
         session.data["target_excerpt"] = location.excerpt
         session.data["design_tokens"] = list(location.token_hits)
-        # ⑤ 影响半径：作为取证证据进入本轮 data（失败只记日志，不影响主流程）
         await self._attach_impact(session, project_root=project_root, request_id=request_id)
         self._validate_inherited_clarifications(session, request_id)
         session.data["facts_mtime_digest"] = digest
@@ -1663,6 +1729,28 @@ class ForgeService:
                     if item.value in self._action_names
                 ),
             )
+            if (
+                not variants_total
+                and not steps
+                and decision.action not in {"reply", "abort", "delegate"}
+            ):
+                allowed_now = self._domain_pack(session).allowed_actions
+                if AgentAction.REPLY in allowed_now and looks_like_pure_question(
+                    str(session.data.get("sentence", ""))
+                ):
+                    decision = NextActionOutput(
+                        action="reply",
+                        reason="pure question: answer directly without generating a plan",
+                        confidence=1.0,
+                        confidence_source="measured",
+                    )
+                elif self._is_task_first_code_project(session):
+                    decision = NextActionOutput(
+                        action="retrieve",
+                        reason="task-first code: retrieve and finish deterministically",
+                        confidence=1.0,
+                        confidence_source="measured",
+                    )
             action = AgentAction(decision.action)
             # 白名单兜底（2026-11-14）：模型越权选了本领域不允许的动作（或输出非法枚举），
             # 一律降级为 generate 继续推进——通用域没有仓库证据，检索类动作必然空转。
@@ -1897,19 +1985,46 @@ class ForgeService:
             request_id=request_id,
             progress=progress,
         )
-        return None if ok else self._snapshot(session, "ask")
+        if not ok:
+            return self._snapshot(session, "ask")
+        if self._is_task_first_code_project(session):
+            return await self._run_probe(session, request_id, progress)
+        return None
 
     async def _run_probe(
         self, session: FlowSession, request_id: str, progress: ProgressSink | None
     ) -> FlowSnapshot | None:
+        if self._is_task_first_code_project(session) and not session.data.get("target"):
+            ok = await self._act_retrieve(
+                session,
+                str(session.data.get("sentence", "")),
+                str(session.data.get("project_root", "")),
+                request_id=request_id,
+                progress=progress,
+            )
+            if not ok:
+                return self._snapshot(session, "ask")
         has_unknowns = await self._act_probe(session, request_id=request_id, progress=progress)
         if has_unknowns:
-            # 研判出未决项就必然反问（2026-11-15）：此前只有 planner 主动选 ask 才进
-            # ASKING，实测出现过「有 2 条缺口却直接生成、清单静态写进方案」的路径。
             await hop(session, FlowState.ASKING, self._sessions)
             await self._finish_turn(session)
             return self._snapshot(session, "ask")
+        if self._task_first_can_finish(session):
+            return await self._generate_and_finish(session, progress=progress)
         return None  # 无未决项：交给下一轮调度决定继续取证还是生成
+
+    def _is_task_first_code_project(self, session: FlowSession) -> bool:
+        if not bool(getattr(self._cfg, "task_first_code_enabled", False)):
+            return False
+        root = str(session.data.get("project_root", ""))
+        if self._domain_id(session) != "code" or not root:
+            return False
+        return Path(root).is_absolute() and Path(root).is_dir()
+
+    def _task_first_can_finish(self, session: FlowSession) -> bool:
+        if not self._is_task_first_code_project(session):
+            return False
+        return bool(session.data.get("target") and session.data.get("facts"))
 
     async def _run_generate(
         self, session: FlowSession, request_id: str, progress: ProgressSink | None
@@ -1917,8 +2032,30 @@ class ForgeService:
         # agentic 允许跳过 RETRIEVING/PROBE 直接生成：先查证据新鲜度（改了代码
         # 仍用旧证据会产出错误行号），再补研判（档位/追问/推荐全依赖它）。
         await self._check_evidence_freshness(session, request_id=request_id, stage="generate")
+        project_root = str(session.data.get("project_root", ""))
+        if (
+            self._is_task_first_code_project(session)
+            and not session.data.get("target")
+        ):
+            ok = await self._act_retrieve(
+                session,
+                str(session.data.get("sentence", "")),
+                project_root,
+                request_id=request_id,
+                progress=progress,
+            )
+            if not ok:
+                return self._snapshot(session, "ask")
         if "facts_complete" not in session.data:
-            await self._act_probe(session, request_id=request_id, progress=progress)
+            has_unknowns = await self._act_probe(
+                session, request_id=request_id, progress=progress
+            )
+            if has_unknowns:
+                await hop(session, FlowState.ASKING, self._sessions)
+                await self._finish_turn(session)
+                return self._snapshot(session, "ask")
+        if self._is_task_first_code_project(session):
+            return await self._generate_and_finish(session, progress=progress)
         await self._act_generate(session, progress=progress)
         return None
 
@@ -2005,6 +2142,16 @@ class ForgeService:
             result = await self._coordinator.run(
                 order, lambda o: run_read_worker(o, execute=_execute)
             )
+        except DelegationDeniedError as exc:
+            emit(
+                "delegation.permission_denied",
+                profile=order.profile,
+                order_id=order.id,
+                reason=exc.reason,
+                request_id=str(session.data.get("last_request_id", "")),
+            )
+            await _notify(session, progress, f"委派被权限策略拒绝：{exc.reason}")
+            return
         except ValueError as exc:
             emit(
                 "delegation.rejected",
@@ -2203,6 +2350,16 @@ class ForgeService:
             if applied is not None:
                 await applied.mark(op_key)
             return result
+        except DelegationDeniedError as exc:
+            emit(
+                "delegation.permission_denied",
+                profile=order.profile,
+                order_id=order.id,
+                reason=exc.reason,
+                request_id=str(session.data.get("last_request_id", "")),
+            )
+            await _notify(session, progress, f"委派被权限策略拒绝：{exc.reason}")
+            return None
         except ValueError as exc:
             emit(
                 "delegation.rejected",
@@ -2699,7 +2856,9 @@ class ForgeService:
 
         return PgRepoIndex(self._pool)
 
-    async def _skill_block(self, sentence: str, domain: str = "") -> str:
+    async def _skill_block(
+        self, sentence: str, domain: str = "", session: FlowSession | None = None
+    ) -> str:
         """按本轮原句与领域挑技能，命中才读正文；预算独立、超限截断。"""
         store = self._skill_store()
         custom = await store.list_all() if store is not None else []
@@ -2719,7 +2878,11 @@ class ForgeService:
                 picked.append(await asyncio.to_thread(skill_loader.load_body, meta))
         kept, truncated = fit_skills(picked, int(self._cfg.skills_max_chars))
         if kept:
-            emit("skill.selected", count=len(kept), names=[item.meta.name for item in kept])
+            names = [item.meta.name for item in kept]
+            if session is not None:
+                session.data["skill_names"] = names
+                session.data["skill_block"] = render_skills(kept)
+            emit("skill.selected", count=len(kept), names=names)
         if truncated:
             emit("skill.budget_truncated", kept=len(kept))
         return render_skills(kept)
@@ -2922,6 +3085,9 @@ class ForgeService:
                 "followup_soft_round_guard": cfg.followup_soft_round_guard,
                 "followup_cost_budget": cfg.followup_cost_budget,
                 "telemetry": cfg.telemetry,
+                "permission_mode": cfg.permission_mode,
+                "permission_allowlist": cfg.permission_allowlist,
+                "permission_path_grants": cfg.permission_path_grants,
             },
             "observability": {
                 "trace_enabled": cfg.obs_trace_enabled,
@@ -3165,6 +3331,7 @@ class ForgeService:
         for key, value in obs_write.items():
             setattr(self._cfg, key, value)
         self._cfg.validate()
+        self._permission_policy = self._cfg.permission_policy()
         set_telemetry(self._cfg.telemetry)
         if obs_write:
             modules = getattr(self, "obs", None)
@@ -3249,6 +3416,16 @@ class ForgeService:
         """
         return probe.task_kind != "design" and is_evidence_complete(facts)
 
+    def _task_first_skip_ask(
+        self, session: FlowSession, facts: Sequence[FactResult]
+    ) -> bool:
+        """Task-first: real code projects skip probe questions and proceed via retrieval/plan."""
+        if self._domain_id(session) != "code":
+            return False
+        if "manual_target" in (session.data.get("clarifications") or {}):
+            return True
+        return self._is_task_first_code_project(session)
+
     def _track_ask_adoption(self, session: FlowSession, unknowns: Sequence[UnknownItem]) -> None:
         """追问采纳测量（2026-11-04）：统计本轮问出的未知项与既往重复的比例。
 
@@ -3314,6 +3491,10 @@ class ForgeService:
         只做研判、不做路由：转不转 ASKING 由调用方决定——agentic 循环据此回 AGENTIC，
         线性路径直接进 ASKING。两条路径共用这一份研判逻辑（MUST-10 单一实现）。
         """
+        if self._task_first_can_finish(session):
+            session.data["unknowns"] = []
+            session.data["facts_complete"] = True
+            return False
         facts = [FactResult(**f) for f in session.data.get("facts", [])]
         probe = await self._decider.probe_facts(session.data["sentence"], facts, answered=answered)
         self._observe_probe(probe, request_id)
@@ -3341,6 +3522,16 @@ class ForgeService:
                 request_id=request_id,
             )
             session.data["suppressed_questions"] = len(unknowns)
+            unknowns = []
+        if unknowns and self._task_first_skip_ask(session, facts):
+            emit(
+                "followup.question_suppressed",
+                reason="code_ready",
+                count=len(unknowns),
+                request_id=request_id,
+            )
+            session.data["suppressed_questions"] = len(unknowns)
+            session.data["unconfirmed_notes"] = [u.ask for u in unknowns][:4]
             unknowns = []
         session.data["unknowns"] = [dataclasses.asdict(u) for u in unknowns]
         self._track_ask_adoption(session, unknowns)
@@ -3388,14 +3579,71 @@ class ForgeService:
     async def _reprobe(
         self, session: FlowSession, *, progress: ProgressSink | None = None
     ) -> FlowSnapshot:
-        """F-204：答复后重新研判（取证结果不变，clarifications 已更新）。"""
+        """F-204：答复后重新研判（取得 manual_target 时先重定位取证）。"""
         await _notify(session, progress, "正在根据你的答复重新研判…")
         request_id = str(session.data.get("last_request_id", ""))
+        clarifications = dict(session.data.get("clarifications", {}))
+        manual_answer = clarifications.get("manual_target")
+        if manual_answer is None:
+            for item in session.data.get("unknowns", []) or []:
+                if isinstance(item, dict) and item.get("key") == "manual_target":
+                    manual_answer = clarifications.get(item.get("ask", ""))
+                    break
+        if manual_answer is not None:
+            parsed = _parse_manual_target(manual_answer)
+            root = str(session.data.get("project_root", ""))
+            applied = False
+            if parsed is not None and root:
+                symbol_name, path = parsed
+                full = safe_join(root, path)
+                exists = False
+                if full:
+                    try:
+                        exists = await self._reader.exists(full)
+                    except Exception:  # noqa: BLE001 - 路径探测失败按无效处理
+                        exists = False
+                if exists:
+                    ok = await self._apply_target(
+                        session,
+                        Candidate(
+                            name=symbol_name, path=path, line=0, score=0.0, source="symbol"
+                        ),
+                        sentence=str(session.data.get("sentence", "")),
+                        project_root=root,
+                        digest="",
+                        request_id=request_id,
+                        progress=progress,
+                    )
+                    if ok:
+                        applied = True
+                        emit(
+                            "followup.manual_target_applied",
+                            symbol=symbol_name,
+                            request_id=request_id,
+                        )
+            if not applied:
+                emit("followup.manual_target_invalid", request_id=request_id)
+                item = UnknownItem(
+                    key="manual_target",
+                    reason=tr(
+                        "clarify.manual_reason",
+                        _session_locale(session),
+                        matched=len(session.data.get("candidates") or []),
+                    ),
+                    best_guess="",
+                    ask=tr("clarify.manual_ask", _session_locale(session)),
+                    header="目标",
+                    options=(),
+                )
+                session.data["unknowns"] = [dataclasses.asdict(item)]
+                await hop(session, FlowState.ASKING, self._sessions)
+                await self._finish_turn(session)
+                return self._snapshot(session, "ask")
         has_unknowns = await self._act_probe(
             session,
             request_id=request_id,
             progress=progress,
-            answered=dict(session.data.get("clarifications", {})),
+            answered=clarifications,
         )
         guard = GuardrailState(
             rounds=int(session.data.get("rounds", 0)),
@@ -3452,7 +3700,9 @@ class ForgeService:
             style_id=str(session.data.get("style", "")),
             images=tuple(str(x) for x in session.data.get("images") or ()),
             skill_block=await self._skill_block(
-                str(session.data.get("sentence", "")), self._domain_id(session)
+                str(session.data.get("sentence", "")),
+                self._domain_id(session),
+                session,
             ),
             examples_block=context_payload.examples_block,
         )
@@ -3531,25 +3781,36 @@ class ForgeService:
         locale = _session_locale(session)
         # 先清零：生成失败抛出时不得残留上一轮/继承态让调度层误判「本轮已生成」。
         session.data["generated_variant_count"] = 0
+        session.data.pop("quality_report", None)
+        session.data.pop("generate_repair_attempts", None)
         ctx = await self._generation_context(session)
         await _notify(session, progress, generation_text(locale))
         # 流式增量出口（2026-11-15）：生成期间把首个 delta 起就推给前端，首字感知降至秒级
         sink_token = set_generation_sink(progress)
         try:
-            draft = await self._generate_single_guarded(session, ctx, locale)
-            self._require_valid_draft(draft)
-        except GenerationError as first_error:
-            emit(
-                "generate.fallback",
-                reason=str(first_error),
-                request_id=session.data.get("last_request_id", ""),
-            )
             try:
-                draft = await self._generate_single_guarded(session, ctx, locale, fallback=True)
+                draft = await self._generate_single_guarded(session, ctx, locale)
                 self._require_valid_draft(draft)
-            except Exception:
-                # 兜底也失败：抛原异常，不产出半个方案（错误信息保留主流程原因）
-                raise first_error from None
+            except GenerationError as first_error:
+                emit(
+                    "generate.fallback",
+                    reason=str(first_error),
+                    request_id=session.data.get("last_request_id", ""),
+                )
+                try:
+                    draft = await self._generate_single_guarded(
+                        session, ctx, locale, fallback=True
+                    )
+                    self._require_valid_draft(draft)
+                except Exception:
+                    # 兜底也失败：抛原异常，不产出半个方案（错误信息保留主流程原因）
+                    raise first_error from None
+            if (
+                self._domain_id(session) == "code"
+                and session.data.get("target")
+                and not draft.fallback
+            ):
+                draft = await self._repair_code_draft(session, ctx, locale, draft)
         finally:
             reset_generation_sink(sink_token)
         # slots dataclass 无 __dict__，序列化必须走 model_dump（计划 §6.2 注意事项）
@@ -3561,6 +3822,141 @@ class ForgeService:
             session.data["message"] = "已降级为保守输出"
         await self._audit_claims(session, draft)
         return draft
+
+    async def _diagnose_code_draft(
+        self, session: FlowSession, draft: VariantDraft
+    ) -> list[str]:
+        report = await self._code_quality_report(session, draft)
+        session.data["quality_report"] = report
+        return list(report["defects"])
+
+    async def _repair_code_draft(
+        self,
+        session: FlowSession,
+        ctx: GenerationContext,
+        locale: Locale,
+        draft: VariantDraft,
+    ) -> VariantDraft:
+        """确定性质量校验 + 最多 2 次修复重生成；保留严重缺陷更少的版本。"""
+        best_report = await self._code_quality_report(session, draft)
+        attempts = 0
+        while attempts < 2 and best_report["severe"]:
+            emit(
+                "generate.repair",
+                attempt=attempts + 1,
+                defects=len(best_report["severe"]),
+                request_id=str(session.data.get("last_request_id", "")),
+            )
+            defects = list(best_report["defects"])
+            session.data["generate_repair_defects"] = defects[:12]
+            repair_ctx = ctx.model_copy(
+                update={"repair_feedback": "\n".join(f"- {item}" for item in defects[:12])}
+            )
+            try:
+                repaired = await self._generate_single_guarded(session, repair_ctx, locale)
+                self._require_valid_draft(repaired)
+            except Exception:  # noqa: BLE001 - repair is best effort; keep prior draft
+                break
+            attempts += 1
+            candidate_report = await self._code_quality_report(session, repaired)
+            if (
+                len(candidate_report["severe"]),
+                len(candidate_report["defects"]),
+            ) < (len(best_report["severe"]), len(best_report["defects"])):
+                draft = repaired
+                best_report = candidate_report
+        session.data["quality_report"] = best_report
+        session.data["generate_repair_attempts"] = attempts
+        if attempts:
+            session.data["generate_repair_defects"] = list(best_report["defects"])[:12]
+        return draft
+
+    async def _code_quality_report(
+        self, session: FlowSession, draft: VariantDraft
+    ) -> dict[str, Any]:
+        target = session.data.get("target")
+        target_path = (
+            _normalize_rel_path(str(target.get("path") or "")) if isinstance(target, dict) else ""
+        )
+        target_text = await self._load_target_file_evidence(session) if target_path else ""
+        root = str(session.data.get("project_root", "") or "")
+        anchor_invalid: list[str] = []
+        if root and draft.body:
+            for anchor in extract_anchors(draft.body):
+                if len(anchor_invalid) >= 5:
+                    break
+                try:
+                    ok = await self._probe_anchor(root, anchor)
+                except Exception:  # noqa: BLE001 - probing is best effort
+                    ok = None
+                if ok is False:
+                    anchor_invalid.append(f"{anchor.path}:{anchor.line}")
+        claim_issues: list[str] = []
+        if len(draft.claims) > 0:
+            facts = [FactResult(**item) for item in session.data.get("facts", [])]
+            evidence = self._claim_evidence_text(session)
+            try:
+                extra = await self._verified_file_claims(session, draft)
+            except Exception:  # noqa: BLE001
+                extra = []
+            if extra:
+                evidence = f"{evidence}\n{' '.join(extra)}" if evidence else " ".join(extra)
+            coverage = validate_claims(draft, facts, evidence)
+            if not coverage.undeclared and coverage.coverage < CLAIM_COVERAGE_MIN:
+                missing = "、".join(coverage.uncovered[:5])
+                claim_issues.append(
+                    f"claims 覆盖率 {coverage.coverage:.0%} 低于 80%（未覆盖：{missing}）；"
+                    "只声明证据支持的引用，或删除正文中无依据的引用"
+                )
+            if root:
+                file_texts: dict[str, str] = {}
+                missing_paths: list[str] = []
+                for rel in extract_claim_paths(draft.claims):
+                    if rel == target_path:
+                        continue
+                    full = safe_join(root, rel)
+                    if not full:
+                        missing_paths.append(rel)
+                        continue
+                    try:
+                        exists = await self._reader.exists(full)
+                        if not exists:
+                            missing_paths.append(rel)
+                            continue
+                        text = await self._reader.read(full)
+                    except Exception:  # noqa: BLE001 - 读取失败按判不清跳过
+                        continue
+                    file_texts[rel] = str(text or "")[:200_000]
+                claim_issues.extend(
+                    verify_claim_targets(
+                        draft.claims,
+                        target_path=target_path,
+                        target_text=target_text,
+                        file_texts=file_texts,
+                        missing_paths=missing_paths,
+                    )
+                )
+        defects = diagnose_code_draft(
+            draft.body,
+            draft.changes,
+            claims_count=len(draft.claims),
+            target_path=target_path,
+            target_text=target_text,
+            anchor_invalid=anchor_invalid,
+            claim_issues=claim_issues,
+        )
+        severe = [item for item in defects if item.severe]
+        return {
+            "defects": [item.message for item in defects],
+            "severe": [item.message for item in severe],
+            "categories": sorted({item.code for item in severe}),
+            "items": [
+                {"code": item.code, "message": item.message, "severe": item.severe}
+                for item in defects[:20]
+            ],
+            "anchor_invalid": anchor_invalid,
+            "claim_issues": claim_issues[:8],
+        }
 
     @staticmethod
     def _require_valid_draft(draft: VariantDraft) -> None:
@@ -3594,7 +3990,34 @@ class ForgeService:
                 evidence = str(item.get("evidence", "") or "")
                 if evidence:
                     parts.append(evidence)
+        full = str(session.data.get("target_file_evidence", "") or "")
+        if full:
+            numbered = "\n".join(
+                f"{idx}| {line}" for idx, line in enumerate(full.splitlines(), start=1)
+            )
+            parts.append(numbered)
         return "\n".join(parts)
+
+    async def _load_target_file_evidence(self, session: FlowSession) -> str:
+        cached = str(session.data.get("target_file_evidence", "") or "")
+        if cached:
+            return cached
+        target = session.data.get("target")
+        root = str(session.data.get("project_root", "") or "")
+        if not isinstance(target, dict) or not root or not target.get("path"):
+            return ""
+        full = safe_join(root, str(target["path"]))
+        if not full:
+            return ""
+        try:
+            if not await self._reader.exists(full):
+                return ""
+            text = await self._reader.read(full)
+        except Exception:  # noqa: BLE001 - evidence enhancement only
+            return ""
+        bounded = str(text or "")[:200_000]
+        session.data["target_file_evidence"] = bounded
+        return bounded
 
     async def _verified_file_claims(self, session: FlowSession, draft: VariantDraft) -> list[str]:
         """``file`` 断言引用的第三个文件做有界存在性核对（去重、上限 5 个）。
@@ -3631,6 +4054,7 @@ class ForgeService:
         2026-11-12：``file`` 断言先对引用文件做有界存在性核对，消除假阴性。
         覆盖不足由交付门披露（claim_strict 决定「未声明」是否计入 RED）。
         """
+        await self._load_target_file_evidence(session)
         facts = [FactResult(**f) for f in session.data.get("facts", [])]
         evidence = self._claim_evidence_text(session)
         extra = await self._verified_file_claims(session, draft)
@@ -3757,7 +4181,14 @@ class ForgeService:
             text = await self._reader.read(full)
         except Exception:  # noqa: BLE001 - 读取失败属判不清，保守不降档
             return None
-        return 1 <= anchor.line <= len(text.splitlines())
+        lines = text.splitlines()
+        if not (1 <= anchor.line <= len(lines)):
+            return False
+        if not lines[anchor.line - 1].strip():
+            return False
+        from devprompt_ai.domain.retrieval.ast_structure import is_doc_or_comment_line
+
+        return not is_doc_or_comment_line(text, anchor.path, anchor.line)
 
     def _evaluate_delivery_gate(self, session: FlowSession) -> DeliveryVerdict:
         """把会话里的证据字段喂给领域判定（这里只做取值与类型归一，不做判定）。"""
@@ -3791,6 +4222,23 @@ class ForgeService:
                 )
         variant = session.data.get("variant")
         is_fallback = bool(variant.get("fallback", False)) if isinstance(variant, dict) else False
+        quality = session.data.get("quality_report")
+        code_defects: tuple[str, ...] = ()
+        if isinstance(quality, dict):
+            items = quality.get("items")
+            if isinstance(items, list):
+                code_defects = tuple(
+                    str(item.get("message") or "")
+                    for item in items
+                    if isinstance(item, dict)
+                    and item.get("severe")
+                    and str(item.get("code") or "") != "anchor_invalid"
+                    and str(item.get("message") or "").strip()
+                )
+            else:
+                severe = quality.get("severe")
+                if isinstance(severe, list):
+                    code_defects = tuple(str(item) for item in severe if str(item).strip())
         return evaluate_delivery(
             DeliveryInput(
                 has_target=bool(session.data.get("target")),
@@ -3801,6 +4249,7 @@ class ForgeService:
                 attribution=attribution,
                 structural=structural,
                 fallback=is_fallback,
+                code_defects=code_defects,
             ),
             _session_locale(session),
         )
@@ -4312,6 +4761,41 @@ class ForgeService:
                 return candidates[order[0]]
             _RANK_CACHE.pop(key, None)  # 过期惰性淘汰（SHOULD-04）
         emit("cache.miss", request_id=request_id, candidates=len(candidates))
+        if self._is_task_first_code_project(session):
+            lowered = sentence.casefold()
+            bad_path_parts = (
+                "tests/",
+                "/test/",
+                "__tests__",
+                "test-dts",
+                "playgrounds",
+                "docs/",
+                ".test.",
+                ".spec.",
+                "test_",
+                "/__init__.",
+            )
+
+            def _impl_path(path: str) -> bool:
+                norm = "/" + path.replace("\\", "/").casefold()
+                return not any(part in norm for part in bad_path_parts)
+
+            exact = [
+                cand
+                for cand in candidates
+                if cand.name.strip()
+                and len(cand.name.strip()) >= 3
+                and _impl_path(cand.path)
+                and re.search(
+                    r"(?<![a-z0-9_$])" + re.escape(cand.name.casefold()) + r"(?![a-z0-9_$])",
+                    lowered,
+                )
+            ]
+            if exact:
+                case_exact = [cand for cand in exact if cand.name in sentence]
+                chosen = case_exact[0] if case_exact else exact[0]
+                emit("decision.rank_exact", request_id=request_id, candidate=chosen.name)
+                return chosen
         try:
             out = await self._decider.rank_components(sentence, candidates)
         except Exception as exc:
@@ -4366,6 +4850,11 @@ class ForgeService:
     def config(self) -> AppConfig:
         """只读配置：运行时层据此组装存储（不反向依赖 interfaces）。"""
         return self._cfg
+
+    @property
+    def permission_policy(self) -> Any:
+        """当前权限策略（MCP 审批与委派工单共用；设置更新后即时刷新）。"""
+        return self._permission_policy
 
     @property
     def memory(self) -> Any | None:

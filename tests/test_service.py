@@ -18,7 +18,7 @@ from devprompt_ai.domain.decision.port import (
     VariantScore,
 )
 from devprompt_ai.domain.errors import DevPromptError, StateError
-from devprompt_ai.domain.generate.ports import VariantDraft
+from devprompt_ai.domain.generate.ports import Claim, VariantDraft
 from devprompt_ai.domain.models import (
     Candidate,
     CodeLocation,
@@ -302,6 +302,103 @@ async def test_optimize_clean_flow_skips_asking() -> None:
     snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
     assert snap.status == "done"  # unknowns 空 → 零提问（MUST-26 ①）
     assert snap.variant is not None
+
+
+class _ScriptedGenerator(FakeGenerator):
+    def __init__(self, drafts: list[VariantDraft]) -> None:
+        self._drafts = drafts
+        self.calls = 0
+
+    async def generate_single(self, ctx, locale="zh-CN", *, fallback=False):  # type: ignore[no-untyped-def]
+        draft = self._drafts[min(self.calls, len(self._drafts) - 1)]
+        self.calls += 1
+        return draft.model_copy(update={"fallback": fallback})
+
+
+_GOOD_CODE_BODY = (
+    "## 一、定位文件与组件\n`src/ui/button.tsx` 的 SubmitButton。\n"
+    "## 二、实施修改\n"
+    "原代码：`export function SubmitButton()` → "
+    "新代码：`export function SubmitButton() { return 2; }`\n"
+    "## 三、一致性检查\n未取证到项目令牌定义。\n"
+    "## 四、输出要求\n"
+    "验收步骤：rg SubmitButton src/ui/button.tsx；测试：pnpm test；页面确认：无。\n"
+    "影响面文件清单：src/ui/button.tsx。\n回滚方式：git checkout -- src/ui/button.tsx。\n"
+)
+_BAD_CODE_BODY = _GOOD_CODE_BODY.replace(
+    "`export function SubmitButton() { return 2; }`",
+    "`export function SubmitButton()`",
+)
+
+
+def _code_draft(body: str) -> VariantDraft:
+    return VariantDraft(
+        title="t",
+        body=body,
+        changes=["修改 SubmitButton"],
+        claims=[Claim(kind="file", target="src/ui/button.tsx", note="", negates=None)],
+    )
+
+
+async def test_code_quality_repair_regenerates_and_gate_reflects_result() -> None:
+    svc, store = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"})
+    gen = _ScriptedGenerator([_code_draft(_BAD_CODE_BODY), _code_draft(_GOOD_CODE_BODY)])
+    svc._generator = gen
+    snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
+    assert snap.status == "done"
+    assert gen.calls == 2
+    assert snap.variant is not None and snap.variant.body == _GOOD_CODE_BODY
+    assert snap.delivery_gate is not None and snap.delivery_gate.status == "GREEN"
+    session = await store.load(snap.session_id)
+    assert session is not None
+    report = session.data.get("quality_report") or {}
+    assert report.get("severe") == []
+
+
+async def test_code_quality_defects_mark_gate_red_but_deliver() -> None:
+    svc, _ = _service(existing={"src/ui/button.tsx", "src/ui/button.test.tsx"})
+    gen = _ScriptedGenerator([_code_draft(_BAD_CODE_BODY), _code_draft(_BAD_CODE_BODY)])
+    svc._generator = gen
+    snap = await svc.optimize("local", ".", "把提交按钮改成 primary-500", request_id="r1")
+    assert snap.status == "done"
+    assert gen.calls == 3
+    assert snap.variant is not None
+    assert snap.delivery_gate is not None and snap.delivery_gate.status == "RED"
+    assert any("代码质量缺陷" in reason for reason in snap.delivery_gate.reasons)
+
+
+async def test_invalid_manual_target_reasks_instead_of_proceeding() -> None:
+    svc, store = _service()
+    session = FlowSession(
+        session_id="s-manual",
+        user_id="local",
+        state="ASKING",
+        data={
+            "sentence": "改一下那个组件",
+            "project_root": ".",
+            "candidates": [],
+            "facts": [],
+            "unknowns": [
+                {
+                    "key": "manual_target",
+                    "reason": "未匹配到目标",
+                    "best_guess": "",
+                    "ask": "目标组件是什么？",
+                    "header": "目标",
+                    "options": [],
+                    "multi_select": False,
+                }
+            ],
+        },
+    )
+    await store.create(session)
+    snap = await svc.ask_followup(
+        "local", "s-manual", {"manual_target": "不是合法格式"}, request_id="r2"
+    )
+    assert snap.status == "ask"
+    assert [question.key for question in snap.questions] == ["manual_target"]
+    stored = await store.load("s-manual")
+    assert stored is not None and stored.state == "ASKING"
 
 
 async def test_scan_project_rejects_missing_path(tmp_path: Any) -> None:
@@ -708,7 +805,12 @@ async def test_update_settings_writes_applies_and_masks(
     view = await svc.update_settings(
         {
             "model_service": {"base_url": "https://api.x", "api_key": "sk-plain-1234567890"},
-            "process": {"followup_soft_round_guard": 7, "telemetry": False},
+            "process": {
+                "followup_soft_round_guard": 7,
+                "telemetry": False,
+                "permission_mode": "bypass",
+                "permission_allowlist": "delegate:patcher",
+            },
         }
     )
     # 回显恒脱敏（MUST-19），明文不出现在视图
@@ -727,6 +829,12 @@ async def test_update_settings_writes_applies_and_masks(
     assert svc._cfg.llm_base_url == "https://api.x"
     assert svc._cfg.followup_soft_round_guard == 7
     assert svc._cfg.telemetry is False
+    assert view["process"]["permission_mode"] == "bypass"
+    assert view["process"]["permission_allowlist"] == "delegate:patcher"
+    from devprompt_ai.domain.permissions import ApprovalMode
+
+    assert svc.permission_policy.mode is ApprovalMode.BYPASS
+    assert "delegate:patcher" in svc.permission_policy.allowlist
     # 锁定项恒为后端常量（2026-11-15 起 50），不接受修改
     assert view["locked"]["candidate_limit"] == 50
 

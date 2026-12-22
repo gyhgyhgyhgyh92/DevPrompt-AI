@@ -13,9 +13,7 @@ def test_messages_payload_keeps_single_shot_without_history() -> None:
 
 
 def test_messages_payload_appends_history_before_current_turn() -> None:
-    payload = _messages_payload(
-        (("user", "上一问"), ("assistant", "上一答")), "继续", ()
-    )
+    payload = _messages_payload((("user", "上一问"), ("assistant", "上一答")), "继续", ())
 
     assert payload == [
         {"role": "user", "content": "上一问"},
@@ -25,9 +23,7 @@ def test_messages_payload_appends_history_before_current_turn() -> None:
 
 
 def test_messages_payload_keeps_image_parts_on_current_turn() -> None:
-    payload = _messages_payload(
-        (("user", "前一轮"),), "看这张图", ("data:image/png;base64,xx",)
-    )
+    payload = _messages_payload((("user", "前一轮"),), "看这张图", ("data:image/png;base64,xx",))
 
     assert isinstance(payload, list)
     assert payload[0] == {"role": "user", "content": "前一轮"}
