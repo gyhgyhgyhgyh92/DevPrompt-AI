@@ -183,7 +183,14 @@ const settingsFixture: SettingsResponse = {
     max_tokens: null,
     temperature: null,
   },
-  process: { followup_cost_budget: 2, followup_soft_round_guard: 12, telemetry: true },
+  process: {
+    followup_cost_budget: 2,
+    followup_soft_round_guard: 12,
+    telemetry: true,
+    permission_mode: 'manual',
+    permission_allowlist: '',
+    permission_path_grants: '',
+  },
   observability: {
     trace_enabled: true,
     trace_retention_days: 30,

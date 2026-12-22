@@ -819,6 +819,7 @@
     "judge_version": "Judge 版本",
     "case_id": "用例",
     "disagreements": "分歧用例",
+    "calculate": "计算校准",
     "save_failed": "操作失败",
     "load_failed": "加载失败",
     "blind_hint": "盲标模式：提交前不展示自动判定与模型名"

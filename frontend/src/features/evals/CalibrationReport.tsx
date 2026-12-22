@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getEvalCalibrations } from '../../api/endpoints'
+import { getEvalCalibrations, getEvalRuns, postEvalCalibration } from '../../api/endpoints'
 import { errorMessage } from '../../components/settings/errorMessage'
 import { makeS } from '../../utils/css'
 import styles from './evals.module.css'
@@ -23,6 +23,8 @@ function ratio(value: unknown): string {
 export function CalibrationReport() {
   const { t } = useTranslation()
   const [items, setItems] = useState<Record<string, unknown>[]>([])
+  const [runs, setRuns] = useState<Record<string, unknown>[]>([])
+  const [runId, setRunId] = useState('')
   const [error, setError] = useState('')
 
   const load = async (): Promise<void> => {
@@ -35,13 +37,55 @@ export function CalibrationReport() {
     }
   }
 
+  const loadRuns = async (): Promise<void> => {
+    try {
+      const data = await getEvalRuns({ limit: 50 })
+      setRuns(data.items ?? [])
+    } catch (err) {
+      setError(errorMessage(err, t('evals.load_failed')))
+    }
+  }
+
+  const compute = async (): Promise<void> => {
+    if (runId === '') return
+    setError('')
+    try {
+      const data = await postEvalCalibration({ run_id: runId })
+      setItems(data.items ?? [])
+    } catch (err) {
+      setError(errorMessage(err, t('evals.save_failed')))
+    }
+  }
+
   useEffect(() => {
     void load()
+    void loadRuns()
   }, [])
 
   return (
     <div className={s('eval-body')}>
       <div className={s('eval-row')}>
+        <select
+          className={s('eval-input')}
+          aria-label={t('evals.run')}
+          value={runId}
+          onChange={(event) => setRunId(event.currentTarget.value)}
+        >
+          <option value="">{t('evals.run')}</option>
+          {runs.map((run) => (
+            <option key={text(run.run_id)} value={text(run.run_id)}>
+              {text(run.run_id)}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className={s('eval-button')}
+          disabled={runId === ''}
+          onClick={() => void compute()}
+        >
+          {t('evals.calculate')}
+        </button>
         <button type="button" className={s('eval-button')} onClick={() => void load()}>
           {t('evals.refresh')}
         </button>
@@ -73,7 +117,13 @@ export function CalibrationReport() {
               return (
                 <tr key={text(item.calibration_id)}>
                   <td title={text(item.judge_version)}>{text(item.judge_version)}</td>
-                  <td>{text(metrics.status) === 'ok' ? t('evals.ok') : t('evals.insufficient')}</td>
+                  <td>
+                    {text(metrics.status) === 'ok'
+                      ? t('evals.ok')
+                      : text(metrics.status) === 'degenerate'
+                        ? '样本退化（无方差）'
+                        : t('evals.insufficient')}
+                  </td>
                   <td>{text(metrics.sample_n ?? item.sample_n)}</td>
                   <td>{ratio(metrics.agreement)}</td>
                   <td>{ratio(metrics.kappa)}</td>

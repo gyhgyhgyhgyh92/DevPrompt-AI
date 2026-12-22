@@ -8,6 +8,7 @@ vi.mock('../../api/endpoints', () => ({
   getEvalDatasets: vi.fn(async () => ({ items: [], schema_version: 1 })),
   getEvalRuns: vi.fn(async () => ({ items: [], schema_version: 1 })),
   getEvalCalibrations: vi.fn(async () => ({ items: [], schema_version: 1 })),
+  postEvalCalibration: vi.fn(async () => ({ items: [], schema_version: 1 })),
   getEvalNextAnnotation: vi.fn(async () => ({
     done: true,
     remaining: 0,

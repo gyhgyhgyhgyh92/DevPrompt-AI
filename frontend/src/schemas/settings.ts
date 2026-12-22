@@ -28,6 +28,9 @@ export const ProcessSchema = z.object({
   followup_cost_budget: z.number(),
   followup_soft_round_guard: z.number(),
   telemetry: z.boolean(),
+  permission_mode: z.enum(['manual', 'auto-safe', 'bypass']),
+  permission_allowlist: z.string(),
+  permission_path_grants: z.string(),
 })
 
 /** 宪法锁定项（契约 LockedSettings；只读下发不接受修改，MUST-09）。 */
@@ -268,6 +271,9 @@ export const ProcessUpdateSchema = z.object({
   followup_cost_budget: z.number().nullish(),
   followup_soft_round_guard: z.number().nullish(),
   telemetry: z.boolean().nullish(),
+  permission_mode: z.enum(['manual', 'auto-safe', 'bypass']).nullish(),
+  permission_allowlist: z.string().nullish(),
+  permission_path_grants: z.string().nullish(),
 })
 
 /** PUT /settings 可观测性段（契约 ObservabilityUpdate；None=不变，保存后即时生效）。 */

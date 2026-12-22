@@ -819,6 +819,7 @@
     "judge_version": "Judge version",
     "case_id": "Case",
     "disagreements": "Disagreements",
+    "calculate": "Calculate calibration",
     "save_failed": "Operation failed",
     "load_failed": "Load failed",
     "blind_hint": "Blind mode: auto verdict and model name are hidden until you submit"

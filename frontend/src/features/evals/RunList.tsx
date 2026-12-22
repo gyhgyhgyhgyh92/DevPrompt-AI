@@ -39,7 +39,7 @@ export function RunList() {
     setError('')
     setStatus('')
     try {
-      const data = await postEvalJudge(runId, { rubric_id: 'plan_quality' })
+      const data = await postEvalJudge(runId, {})
       setStatus(`${t('evals.judge_scheduled')}: ${data.judge_version}`)
     } catch (err) {
       setError(errorMessage(err, t('evals.save_failed')))

@@ -68,7 +68,8 @@ export interface paths {
         /** List Calibrations */
         get: operations["list_calibrations_api_v1_evals_calibrations_get"];
         put?: never;
-        post?: never;
+        /** Create Calibration */
+        post: operations["create_calibration_api_v1_evals_calibrations_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1538,6 +1539,11 @@ export interface components {
             /** Skills */
             skills?: string | string[] | null;
         };
+        /** EvalCalibrationRequest */
+        EvalCalibrationRequest: {
+            /** Run Id */
+            run_id: string;
+        };
         /** EvalJudgeRequest */
         EvalJudgeRequest: {
             /**
@@ -1547,7 +1553,7 @@ export interface components {
             judge_model_id: string;
             /**
              * Rubric Id
-             * @default plan_quality
+             * @default
              */
             rubric_id: string;
         };
@@ -2241,7 +2247,7 @@ export interface components {
         };
         /**
          * ProcessSettings
-         * @description F-604 流程参数视图（app_settings 表持久化）。
+         * @description F-604 流程参数视图（settings.json process 段持久化）。
          */
         ProcessSettings: {
             /**
@@ -2254,6 +2260,22 @@ export interface components {
              * @default 10
              */
             followup_soft_round_guard: number;
+            /**
+             * Permission Allowlist
+             * @default
+             */
+            permission_allowlist: string;
+            /**
+             * Permission Mode
+             * @default manual
+             * @enum {string}
+             */
+            permission_mode: "manual" | "auto-safe" | "bypass";
+            /**
+             * Permission Path Grants
+             * @default
+             */
+            permission_path_grants: string;
             /**
              * Telemetry
              * @default true
@@ -2269,6 +2291,12 @@ export interface components {
             followup_cost_budget?: number | null;
             /** Followup Soft Round Guard */
             followup_soft_round_guard?: number | null;
+            /** Permission Allowlist */
+            permission_allowlist?: string | null;
+            /** Permission Mode */
+            permission_mode?: ("manual" | "auto-safe" | "bypass") | null;
+            /** Permission Path Grants */
+            permission_path_grants?: string | null;
             /** Telemetry */
             telemetry?: boolean | null;
         };
@@ -2938,6 +2966,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Any_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_calibration_api_v1_evals_calibrations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvalCalibrationRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

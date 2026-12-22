@@ -312,11 +312,20 @@ export function postEvalAnnotation(
 
 export function getEvalCalibrations(
   params?: { judge_version?: string; dataset_id?: string },
-  signal?: AbortSignal,
-) {
+  signal?: AbortSignal,) {
   return request(ENDPOINTS.evalsCalibrations(params?.judge_version, params?.dataset_id), {
     method: 'GET',
     schema: EvalCalibrationListSchema,
+    signal,
+  })
+}
+
+export function postEvalCalibration(body: { run_id: string }, signal?: AbortSignal) {
+  return request(ENDPOINTS.evalsCalibrations(), {
+    method: 'POST',
+    schema: EvalCalibrationListSchema,
+    body,
+    hasSideEffect: true,
     signal,
   })
 }

@@ -27,6 +27,9 @@ const settingsFixture: SettingsResponse = {
     followup_cost_budget: 2,
     followup_soft_round_guard: 12,
     telemetry: true,
+    permission_mode: 'manual',
+    permission_allowlist: '',
+    permission_path_grants: '',
   },
   observability: {
     trace_enabled: true,
