@@ -79,9 +79,16 @@ def build_user(ctx: GenerationContext, locale: Locale = DEFAULT_LOCALE) -> str:
     claims_rules_key = (
         "template.claims_rules" if pack.claim_kinds else "template.claims_rules_generic"
     )
-    return (
+    instruction = (
         f"{evidence}\n"
         f"{tr('template.instruction_prefix', locale)}"
         f"{_JSON_SHAPE}\n"
         f"{tr(claims_rules_key, locale)}"
     )
+    if ctx.conservative:
+        instruction += tr("template.b.conservative_rules", locale)
+    if ctx.repair_feedback.strip():
+        instruction += tr(
+            "template.repair_feedback", locale, feedback=ctx.repair_feedback.strip()[:1200]
+        )
+    return instruction

@@ -44,6 +44,8 @@ class DeliveryInput:
     claims_undeclared: bool = False
     #: 正文锚点校验（U-2）：明确无效的锚点数（文件不存在或行号越界）→ RED
     anchor_invalid_count: int = 0
+    #: code 域确定性质量缺陷（纯注释改动/原代码不符/语法错/未定义符号/claims 问题）→ RED
+    code_defects: tuple[str, ...] = ()
     #: 改动归属（E11）：None 表示无影响半径数据（未开 repo 图），不参与判定
     attribution: Attribution | None = None
     #: 通用域结构化校验结果（2026-11-14 领域包）：非 None 时走结构化分支，
@@ -113,6 +115,13 @@ def _evaluate_verdict(data: DeliveryInput, locale: Locale = DEFAULT_LOCALE) -> D
         red.append(tr("gate.red.claims_undeclared", locale))
     if data.anchor_invalid_count:
         red.append(tr("gate.red.anchor_invalid", locale, count=data.anchor_invalid_count))
+    if data.code_defects:
+        examples = "；".join(data.code_defects[:3])
+        if len(data.code_defects) > 3:
+            examples += "…"
+        red.append(
+            tr("gate.red.code_quality", locale, count=len(data.code_defects), examples=examples)
+        )
     if red:
         return DeliveryVerdict(
             status="RED",

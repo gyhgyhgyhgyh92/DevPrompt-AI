@@ -15,6 +15,42 @@ from devprompt_ai.evals.redact import relativize
 from devprompt_ai.memory.pg.eval_store import now_iso
 
 
+def _meta_expr(key: str) -> str:
+    return '(context.get("metadata") or {}).get("' + key + '")'
+
+
+def _py(value: str) -> dict[str, Any]:
+    return {"type": "python", "value": value}
+
+
+def _rubric_prompt() -> str:
+    """llm-rubric 的评审提示：显式 JSON 契约（pass/score/reason）。
+
+    promptfoo 默认评审提示只要求 {reason, pass, score}，本地思考模型常改写成
+    列表或字符串（实测返回 `"[...]"`），导致解析失败、整条断言误判为 fail。
+    这里显式给出契约与「只输出一个 JSON 对象」约束。
+
+    必须传 JSON **字符串**：promptfoo 会先 JSON.parse 再逐条渲染模板；
+    传 list 会走 nunjucks 分支把消息渲染成 "[object Object]"，模型收到无意义提示。
+    """
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "你是严格的离线评测裁判。只依据评分标准判定待评输出，逐项核对标准中的必要条件；"
+                "不要因为方案不是最优工程实践、风格或命名偏好就判 fail；不要推测真实执行效果。"
+                "只输出一个 JSON 对象，形如 "
+                '{"pass": true 或 false, "score": 0 或 1, "reason": "不超过 200 字的理由"}。'
+            ),
+        },
+        {
+            "role": "user",
+            "content": "<Output>\n{{output}}\n</Output>\n<Rubric>\n{{rubric}}\n</Rubric>",
+        },
+    ]
+    return json.dumps(messages, ensure_ascii=False)
+
+
 def _assertions_for(case: dict[str, Any]) -> list[dict[str, Any]]:
     asserts: list[dict[str, Any]] = []
     for spec in case.get("assertions") or []:
@@ -32,10 +68,75 @@ def _assertions_for(case: dict[str, Any]) -> list[dict[str, Any]]:
             for text in texts:
                 asserts.append({"type": "not-contains", "value": str(text)})
         elif kind == "target_path" and params.get("path"):
-            asserts.append({"type": "contains", "value": str(params["path"])})
+            expected = str(params["path"]).strip().replace("\\", "/").lstrip("./")
+            actual = (
+                f'str({_meta_expr("target_path")} or "").strip()'
+                '.replace("\\\\", "/").lstrip("./")'
+            )
+            asserts.append(_py(f"{actual} == {json.dumps(expected)}"))
+        elif kind == "state":
+            allowed = params.get("in")
+            if allowed is None and params.get("equals") is not None:
+                allowed = [params["equals"]]
+            allowed_list = [str(item) for item in (allowed or [])]
+            state_expr = f'str({_meta_expr("state")} or "") in '
+            assert_list = json.dumps(allowed_list, ensure_ascii=False)
+            asserts.append(_py(state_expr + assert_list))
+        elif kind == "stop_reason":
+            allowed_raw = params.get("in") or params.get("equals") or []
+            allowed = [
+                str(item)
+                for item in (allowed_raw if isinstance(allowed_raw, list) else [allowed_raw])
+                if str(item)
+            ]
+            asserts.append(
+                _py(
+                    f'str({_meta_expr("stop_reason")} or "") in '
+                    f"{json.dumps(allowed, ensure_ascii=False)}"
+                )
+            )
+        elif kind == "delivery_gate":
+            status_allowed = params.get("status_in")
+            if status_allowed is None and params.get("status") is not None:
+                status_allowed = [params["status"]]
+            tone_allowed = params.get("tone_in")
+            status_list = [str(item) for item in (status_allowed or [])]
+            tone_list = [str(item) for item in (tone_allowed or [])]
+            conditions: list[str] = []
+            if status_list:
+                conditions.append(
+                    f'str({_meta_expr("delivery_gate")} or "") in '
+                    f"{json.dumps(status_list, ensure_ascii=False)}"
+                )
+            if tone_list:
+                conditions.append(
+                    f'str({_meta_expr("delivery_gate_tone")} or "") in '
+                    f"{json.dumps(tone_list, ensure_ascii=False)}"
+                )
+            if not conditions:
+                conditions.append(f'bool(str({_meta_expr("delivery_gate")} or ""))')
+            asserts.append(_py(" and ".join(conditions)))
+        elif kind == "claim_coverage_min":
+            minimum = float(params.get("min", 0.0))
+            coverage_expr = _meta_expr("claim_coverage")
+            undeclared_expr = _meta_expr("claims_undeclared")
+            asserts.append(
+                _py(
+                    f"({coverage_expr} is not None and not bool({undeclared_expr}) "
+                    f"and float({coverage_expr}) >= {minimum!r})"
+                )
+            )
+        elif kind == "anchor_valid":
+            asserts.append(_py(f"int({_meta_expr('anchor_invalid')} or 0) == 0"))
     judge = case.get("judge")
     if isinstance(judge, dict) and judge.get("enabled", True) and judge.get("rubric_id"):
-        asserts.append({"type": "llm-rubric", "value": rubric_text(str(judge["rubric_id"]))})
+        asserts.append(
+            {
+                "type": "llm-rubric",
+                "value": rubric_text(str(judge["rubric_id"])),
+                "rubricPrompt": _rubric_prompt(),
+            }
+        )
     return asserts
 
 
@@ -56,19 +157,28 @@ def export_promptfoo(
     provider_rel = Path(
         os.path.relpath(repo_root / "scripts" / "promptfoo_provider.py", out_dir)
     ).as_posix()
+    grader_rel = Path(
+        os.path.relpath(repo_root / "scripts" / "promptfoo_judge_provider.py", out_dir)
+    ).as_posix()
     tests: list[dict[str, Any]] = []
     for case in cases:
         if case.get("kind") == "metric":
             continue
         vars_payload = {
             "case_id": str(case.get("case_id") or ""),
+            "kind": str(case.get("kind") or "agent"),
             "sentence": str(case.get("sentence") or ""),
             "fixture_root": str(case.get("fixture_root") or ""),
             "skill_roots": case.get("skill_roots") or [],
             "evidence": str(case.get("evidence") or ""),
+            "turns": case.get("turns") or [],
+            "assertions": case.get("assertions") or [],
             "model_id": model_id,
             "strict": True,
         }
+        for key in ("auto_answer_seed", "max_auto_answer_rounds", "auto_escape_on_limit"):
+            if key in case:
+                vars_payload[key] = case[key]
         test: dict[str, Any] = {"vars": vars_payload}
         asserts = _assertions_for(case)
         if asserts:
@@ -85,7 +195,13 @@ def export_promptfoo(
         ],
         "defaultTest": {
             "options": {
-                "provider": f"openai:chat:{grader_model}",
+                # 评审走项目自己的结构化 Judge：本地思考模型在 promptfoo 默认 grader 下
+                # 常把 token 耗在 thinking 上，返回空正文导致 pass/score 解析失败。
+                "provider": {
+                    "id": f"file://{grader_rel}",
+                    "label": f"devprompt-judge:{grader_model}",
+                    "config": {"judge_model_id": grader_model},
+                }
             }
         },
         "tests": tests,

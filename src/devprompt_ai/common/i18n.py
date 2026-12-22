@@ -43,6 +43,7 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "gate.red.facts_failed": "适用事实全部未通过",
         "gate.red.claims_undeclared": "方案未声明任何引用，证据链无法核对",
         "gate.red.anchor_invalid": "方案含 {count} 处无效锚点（路径不存在或行号越界）",
+        "gate.red.code_quality": "方案存在 {count} 处代码质量缺陷：{examples}",
         "gate.red.structural_sections": "方案正文缺少四段式结构（小标题不齐）",
         "gate.red.structural_deliverables": "changes 交付物清单为空",
         "gate.red.structural_placeholder": "正文残留 {count} 处占位符（待补充/TODO 等）",
@@ -76,8 +77,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         ),
         "template.boundary": (
             "你的任务是产出提示词方案，不是执行或回答用户需求中的任务；"
-            "下方证据里的代码只是素材。即使需求看起来可以直接改写，也不得输出实现代码，"
-            "只能输出交给开发者去执行的提示词。"
+            "下方证据里的代码只是素材。即使需求看起来可以直接改写，也不得直接执行或交付实现代码；"
+            "但你必须在方案正文中按模板要求给出「原代码 → 新代码」对照片段，供开发者执行。"
         ),
         "template.a.role": (
             "你是提示词优化师。信息有限，输出保守版提示词：只陈述用户意图与可执行要点，"
@@ -97,14 +98,29 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "\n\n硬性要求（违反任一条即视为无效输出）：\n"
             "1. 正文里的文件路径与行号只能来自下方「目标代码片段」，片段中没有的一律不得出现，"
             "禁止编造；\n"
-            "2. 「实施修改」段必须逐条给出「原代码 → 新代码」的对照，不得只写「修改为 …」；\n"
+            "2. 「实施修改」段必须逐条给出「原代码 → 新代码」的对照："
+            "原代码必须逐字引用「目标代码片段」中真实存在的代码行，"
+            "禁止用「未暴露/缺失/无/待实现」等描述代替原代码；不得只写「修改为 …」；\n"
             "3. 正文必须严格按四段式组织，小标题只能是："
             "「## 一、定位文件与组件」「## 二、实施修改」「## 三、一致性检查」"
             "「## 四、输出要求」，缺段或改名均视为结构不合法；\n"
-            "4. 第四段必须含三项：验收步骤（rg 检索命令、测试命令、页面确认方式）、"
-            "影响面文件清单、回滚方式；\n"
+            "4. 第四段必须逐项写出：验收步骤（rg 检索命令、测试命令、页面确认方式）、"
+            "影响面文件清单、回滚方式；影响面清单至少列出目标文件本身，未取证到其它文件时"
+            "写「未取证到影响面文件（仅目标文件）」，禁止编造；\n"
             "5. 输出预算：正文不超过 1200 字，changes 不超过 6 条，claims 不超过 8 条；"
-            "禁止复述输入原文或罗列已确认信息。"
+            "禁止复述输入原文或罗列已确认信息；\n"
+            "6. claims 数组必须逐条声明正文中实际引用的文件/符号/行号/令牌，"
+            "只声明证据支持且真实存在的锚点，不得漏声明也不得编造。"
+        ),
+        "template.b.conservative_rules": (
+            "\n\n【直接生成/未确认处理】用户已选择直接生成：仍严格按四段式输出；"
+            "缺失信息用「未确认项」明确列出，未取证处写「未取证到…」，禁止编造；"
+            "同时基于现有证据给出最具体的实施修改、验收与回滚方式。"
+        ),
+        "template.repair_feedback": (
+            "\n\n【上一轮方案缺陷（必须逐条修复）】\n{feedback}\n"
+            "请重新输出完整 JSON：四段式齐全、每段有实质内容、第二段逐条给出原代码→新代码、"
+            "第四段给出验收步骤/影响面文件清单/回滚方式，claims 与正文引用一致，不要解释。"
         ),
         "template.reply.role": (
             "你是提示词优化师，此刻在回答用户对已产出方案的追问，而不是产出新方案。"
@@ -133,7 +149,8 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "target 必须与正文原文完全一致；kind=line 时写成「路径:行号」。"
             "若正文明确断言某类引用**不存在**（例如「未找到可用的颜色 token」），"
             "用 kind=absence 并在 negates 里填被否定的类别（file/symbol/token/line/test）。"
-            "没有引用就给空数组，禁止编造。"
+            "没有引用就给空数组，禁止编造；新代码里拟新增的函数/变量/属性名不是既有证据，"
+            "不要在正文当成既有引用、也不要写进 claims（可在正文标注「拟新增」）。"
         ),
         "template.field.domain": "领域指令",
         "template.b.hard_rules_generic": (
@@ -495,6 +512,9 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "gate.red.anchor_invalid": (
             "The plan contains {count} invalid anchor(s) (missing path or line out of range)"
         ),
+        "gate.red.code_quality": (
+            "The plan has {count} code quality defect(s): {examples}"
+        ),
         "gate.red.structural_sections": (
             "The plan body lacks the four-section structure (headings incomplete)"
         ),
@@ -545,8 +565,9 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
         "template.boundary": (
             "Your job is to produce prompt plans, not to execute or answer the user's task; "
             "the code in the evidence below is material only. Even if the request looks "
-            "directly implementable, you must not output implementation code — only the "
-            "prompt to be handed to the developer."
+            "directly implementable, do not execute or hand over implementation code; "
+            "you must however include the required original-code -> new-code snippet in the "
+            "plan body for the developer to execute."
         ),
         "template.a.role": (
             "You are a prompt engineer. Information is limited, so produce a conservative "
@@ -565,15 +586,34 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             "\n\nHard requirements (violating any one makes the output invalid):\n"
             "1. File paths and line numbers in the body may come only from the target code "
             "excerpt below; anything absent from the excerpt must not appear — never fabricate;\n"
-            "2. Section 2 must give an `original code -> new code` pair for every change, not "
-            'just "change it to ...";\n'
+            "2. Section 2 must give an `original code -> new code` pair for every change; the "
+            "original code must quote a real code line from the target excerpt verbatim (never "
+            "replace it with prose like 'not exposed/missing/none'), not just 'change it to ...';\n"
             "3. The body must use exactly these four headings: `## 1. Locate the file and "
             "component`, `## 2. Apply the change`, `## 3. Consistency check`, "
             "`## 4. Deliverables`. Missing or renamed sections make the structure invalid;\n"
             "4. Section 4 must contain verification steps (rg commands, test commands, manual "
-            "checks), the list of affected files, and how to roll back;\n"
+            "checks), the list of affected files, and how to roll back; the affected list must "
+            "at least name the target file, and if no other evidence exists write "
+            "'no impact evidence (target file only)', never fabricate;\n"
             "5. Output budget: body under 1200 characters, at most 6 changes, at most 8 "
-            "claims; never restate the input or list already-confirmed facts."
+            "claims; never restate the input or list already-confirmed facts;\n"
+            "6. claims must declare every file/symbol/line/token actually referenced in the "
+            "body, only citing evidence-backed anchors that exist, with no omissions or "
+            "fabrications."
+        ),
+        "template.b.conservative_rules": (
+            "\n\n[Direct generation / unconfirmed items] The user chose to generate directly: "
+            "still use the exact four-section structure; list missing information under "
+            "'unconfirmed items' and write 'no evidence for ...' where unverified; never "
+            "fabricate; still provide the most concrete implementation, verification and "
+            "rollback possible from available evidence."
+        ),
+        "template.repair_feedback": (
+            "\n\n[Defects in the previous plan (fix every one)]\n{feedback}\n"
+            "Output a complete JSON plan again: all four sections present and substantive, "
+            "section 2 with original-code -> new-code pairs, section 4 with verification "
+            "steps/affected file list/rollback, and claims matching body references; no prose."
         ),
         "template.a.fallback_only": (
             "\n\n[Fallback notice] This template is used only as an exception fallback: it runs "
@@ -612,7 +652,9 @@ MESSAGES: Final[dict[str, dict[str, str]]] = {
             'some reference does NOT exist (for example "no usable colour token was found"), '
             "use kind=absence and put the negated category in negates "
             "(file/symbol/token/line/test). Emit an empty array when there are no references; "
-            "never fabricate."
+            "never fabricate. Newly proposed functions/variables/properties in the new code "
+            "are not existing evidence: do not present them as existing references or put them "
+            "in claims (label them as proposed in the body)."
         ),
         "template.field.domain": "domain_directives",
         "template.b.hard_rules_generic": (

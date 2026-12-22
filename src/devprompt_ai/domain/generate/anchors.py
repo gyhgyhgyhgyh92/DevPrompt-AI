@@ -17,8 +17,12 @@ from dataclasses import dataclass
 from typing import Final
 
 #: ``路径:行号``——路径必须带扩展名（避免「注意:123」这类误伤），行号 1~6 位；
-#: 负向后瞻防止从盘符/URL 的路径中段起配（``C:\repo\b.py:2`` / ``…example.com/a.py:1``）。
-_ANCHOR_RE: Final = re.compile(r"`?(?<![.\w\\/])([\w][\w./\\-]*\.[A-Za-z0-9]{1,8}):(\d{1,6})`?")
+#: 允许 ``./``/``.\`` 前缀与 ``@`` 作用域包名；用 ASCII 边界防止从
+#: ``page-examples\...`` 这类连字符目录段或盘符/URL 中段起配，也避免中文直连时漏配。
+_ANCHOR_RE: Final = re.compile(
+    r"`?(?<![A-Za-z0-9_.\-/\\:@])"
+    r"((?:\.?[\\/])?[A-Za-z0-9_@][\w@./\\-]*\.[A-Za-z0-9]{1,8}):(\d{1,6})`?"
+)
 #: 盘符 / 根起始 / 家目录 / URL → 无法在项目内核验，判不清。
 _NON_PROJECT_RE: Final = re.compile(r"^(?:[A-Za-z]:[\\/]|[\\/]|~|https?://)")
 
@@ -44,14 +48,22 @@ def is_project_relative(path: str) -> bool:
     return _NON_PROJECT_RE.match(path) is None
 
 
+def _normalize_anchor_path(path: str) -> str:
+    """仓库相对锚点路径归一：反斜杠转正斜杠、去掉前导 ./ 或 .\\。"""
+    normalized = path.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized
+
+
 def extract_anchors(body: str) -> tuple[Anchor, ...]:
-    """从方案正文抽取全部「路径:行号」锚点（去重保序）。"""
+    """从方案正文抽取全部「路径:行号」锚点（归一化路径后去重保序）。"""
     anchors: list[Anchor] = []
     seen: set[tuple[str, int]] = set()
     for match in _ANCHOR_RE.finditer(body):
-        path = match.group(1)
+        path = _normalize_anchor_path(match.group(1))
         line = int(match.group(2))
-        if not is_project_relative(path):
+        if not path or not is_project_relative(path):
             continue
         key = (path, line)
         if key not in seen:

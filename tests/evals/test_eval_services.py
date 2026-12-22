@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +101,22 @@ def test_arm_cfg_local_guard_and_isolation(monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(DevPromptError) as judge_exc:
         arm_mod.judge_cfg(_base_cfg(), judge_model_id="m-cloud", arm_model_id="m-local")
     assert judge_exc.value.code == 7009
+
+
+def test_arm_cfg_defaults_deterministic_sampling(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_registry(monkeypatch, [_local_entry(), _cloud_entry()])
+    cfg, info = arm_mod.arm_cfg(_base_cfg(), "m-local")
+    assert cfg.llm_temperature is None
+    assert cfg.llm_params.get("seed") == 42
+    assert info["params"]["llm_params"]["seed"] == 42
+    assert cfg.extra_body_params().get("seed") == 42
+    assert "seed" not in cfg.effective_llm_params()
+    overridden, over_info = arm_mod.arm_cfg(
+        _base_cfg(), "m-local", params={"temperature": 0.3, "seed": 7}
+    )
+    assert overridden.llm_temperature == 0.3
+    assert overridden.llm_params.get("seed") == 7
+    assert over_info["params"]["llm_params"]["seed"] == 7
 
 
 async def test_dataset_service_validation_and_listing(pg_pool: Any, tmp_path: Path) -> None:
@@ -404,7 +421,28 @@ async def test_ingest_report_and_promptfoo_bridge(pg_pool: Any, tmp_path: Path) 
     config_text = _read_text(Path(paths["config"]))
     config = json.loads(config_text)
     test0 = config["tests"][0]
+    grader = config["defaultTest"]["options"]["provider"]
+    assert grader["id"].endswith("scripts/promptfoo_judge_provider.py")
+    assert grader["config"]["judge_model_id"] == "qwen2.5:14b"
+    explicit_paths = export_promptfoo(
+        dataset,
+        cases,
+        tmp_path / "export-explicit",
+        repo_root=tmp_path,
+        model_id="qwen2.5:14b",
+        judge_model_id="m-judge",
+    )
+    explicit = json.loads(_read_text(Path(explicit_paths["config"])))
+    explicit_grader = explicit["defaultTest"]["options"]["provider"]
+    assert explicit_grader["label"] == "devprompt-judge:m-judge"
+    assert explicit_grader["config"]["judge_model_id"] == "m-judge"
     assert {"type": "contains", "value": "btn"} in test0["assert"]
+    target_asserts = [
+        item
+        for item in test0["assert"]
+        if item["type"] == "python" and "target_path" in item["value"]
+    ]
+    assert target_asserts and "src/a.tsx" in target_asserts[0]["value"]
     assert any(item["type"] == "llm-rubric" for item in test0["assert"])
     assert config["providers"][0]["id"].endswith("scripts/promptfoo_provider.py")
     assert str(tmp_path) not in _read_text(Path(paths["tests"]))
@@ -442,6 +480,53 @@ async def test_ingest_report_and_promptfoo_bridge(pg_pool: Any, tmp_path: Path) 
     assert bad_exc.value.code == 7008
 
 
+def test_promptfoo_export_maps_metadata_assertions() -> None:
+    from devprompt_ai.evals.promptfoo_io import _assertions_for
+
+    asserts = _assertions_for(
+        {
+            "assertions": [
+                {"type": "target_path", "params": {"path": r".\src\a.ts"}},
+                {"type": "state", "params": {"in": ["DONE", "ASKING"]}},
+                {"type": "stop_reason", "params": {"in": ["NO_ANSWER"]}},
+                {"type": "delivery_gate", "params": {"status_in": ["GREEN", "YELLOW"]}},
+                {"type": "claim_coverage_min", "params": {"min": 0.8}},
+                {"type": "anchor_valid"},
+            ]
+        }
+    )
+    assert all(item["type"] == "python" for item in asserts)
+    values = [item["value"] for item in asserts]
+    assert any("target_path" in value and "src/a.ts" in value for value in values)
+    assert any('"state"' in value and "DONE" in value for value in values)
+    assert any("stop_reason" in value and "NO_ANSWER" in value for value in values)
+    assert any("delivery_gate" in value and "GREEN" in value for value in values)
+    assert any("claim_coverage" in value and "0.8" in value for value in values)
+    assert any("anchor_invalid" in value for value in values)
+
+
+def test_promptfoo_export_gives_llm_rubric_explicit_json_contract() -> None:
+    """llm-rubric 必须带 rubricPrompt 契约：本地思考模型默认会改写成非 JSON。"""
+    from devprompt_ai.evals.promptfoo_io import _assertions_for
+
+    asserts = _assertions_for(
+        {
+            "judge": {"rubric_id": "plan_quality", "enabled": True},
+        }
+    )
+    rubric = [item for item in asserts if item["type"] == "llm-rubric"]
+    assert len(rubric) == 1
+    prompt = rubric[0]["rubricPrompt"]
+    assert isinstance(prompt, str)
+    messages = json.loads(prompt)
+    assert messages[0]["role"] == "system"
+    assert '"pass"' in messages[0]["content"]
+    assert '"score"' in messages[0]["content"]
+    assert '"reason"' in messages[0]["content"]
+    assert "{{output}}" in messages[1]["content"]
+    assert "{{rubric}}" in messages[1]["content"]
+
+
 def test_skill_roots_string_override(tmp_path: Path) -> None:
     from devprompt_ai.evals.replay_env import _resolve_case_skills
 
@@ -470,3 +555,156 @@ def test_skill_roots_string_override(tmp_path: Path) -> None:
 
 def test_replay_env_importable() -> None:
     assert EvalReplayEnv is not None
+
+
+def test_case_task_first_switch_disables_reply_only() -> None:
+    from devprompt_ai.evals.replay_env import _case_task_first
+
+    assert _case_task_first({"kind": "reply"}, True) is False
+    assert _case_task_first({"kind": "agent"}, True) is True
+    assert _case_task_first({"kind": "skill"}, True) is True
+    assert _case_task_first({"kind": "multiturn"}, True) is True
+    assert _case_task_first({"kind": "agent", "task_first_code_enabled": False}, True) is False
+    assert _case_task_first({"kind": "reply", "task_first_code_enabled": True}, True) is True
+
+
+def test_judge_evidence_uses_window_around_target_and_anchor() -> None:
+    from devprompt_ai.evals.replay_env import _judge_evidence
+
+    lines = [f"line {index} filler text" for index in range(1, 2001)]
+    lines[1500] = "const targetAnchor = computeSomething();"
+    data = {
+        "target": {"name": "fn", "path": "src/a.ts", "line": 10},
+        "target_file_evidence": "\n".join(lines),
+        "variant": {"body": "见 src/a.ts:1501 的代码"},
+        "target_excerpt": "1| " + "x" * 6000,
+    }
+    evidence = _judge_evidence(data)
+    assert "targetAnchor" in evidence
+    assert "1501|" in evidence
+    assert len(evidence) <= 16000
+
+
+def test_auto_answer_picks_options_randomly() -> None:
+    from devprompt_ai.domain.decision.followup import UnknownItem, UnknownOption
+    from devprompt_ai.evals.replay_env import _auto_answers_for_questions, _pick_auto_answer
+
+    single = UnknownItem(
+        key="是否新增测试?",
+        reason="",
+        best_guess="",
+        ask="是否新增测试?",
+        options=(UnknownOption("新增"), UnknownOption("不新增")),
+    )
+    assert _pick_auto_answer(single, random.Random(1)) in {"新增", "不新增"}
+
+    multi = UnknownItem(
+        key="选哪些?",
+        reason="",
+        best_guess="",
+        ask="选哪些?",
+        options=(UnknownOption("A"), UnknownOption("B"), UnknownOption("C")),
+        multi_select=True,
+    )
+    parts = _pick_auto_answer(multi, random.Random(0)).split(", ")
+    assert 1 <= len(parts) <= 3
+    assert len(parts) == len(set(parts))
+    assert set(parts) <= {"A", "B", "C"}
+
+    free = UnknownItem(key="确认范围?", reason="", best_guess="按默认范围", ask="确认范围?")
+    assert _pick_auto_answer(free, random.Random(0)) == "按默认范围"
+    empty = UnknownItem(key="q?", reason="", best_guess="", ask="q?")
+    assert _pick_auto_answer(empty, random.Random(0)) is None
+
+    answers, unanswered = _auto_answers_for_questions(
+        [single, empty, UnknownItem(key="", reason="", best_guess="", ask="")],
+        random.Random(0),
+    )
+    assert set(answers) == {"是否新增测试?"}
+    assert unanswered == ["q?"]
+
+
+async def test_auto_answer_asking_continues_until_done_and_caps_rounds() -> None:
+    from types import SimpleNamespace
+
+    from devprompt_ai.domain.decision.followup import UnknownItem, UnknownOption
+    from devprompt_ai.evals.replay_env import _auto_answer_asking
+
+    def _question(key: str, *labels: str) -> UnknownItem:
+        return UnknownItem(
+            key=key,
+            reason="",
+            best_guess="",
+            ask=key,
+            options=tuple(UnknownOption(label) for label in labels),
+        )
+
+    class FakeService:
+        def __init__(self, snaps: list[Any], escape_result: Any = None) -> None:
+            self.snaps = snaps
+            self.escape_result = escape_result
+            self.calls: list[dict[str, str]] = []
+            self.escapes: list[str] = []
+
+        async def ask_followup(
+            self, user_id: str, session_id: str, answers: dict[str, str], *, request_id: str
+        ) -> Any:
+            assert user_id == "eval" and session_id == "s1"
+            self.calls.append(dict(answers))
+            return self.snaps.pop(0)
+
+        async def escape(self, user_id: str, session_id: str, *, request_id: str) -> Any:
+            assert user_id == "eval"
+            self.escapes.append(session_id)
+            return self.escape_result
+
+    q1 = _question("问题1?", "是", "否")
+    q2 = _question("问题2?", "甲", "乙")
+    asking1 = SimpleNamespace(state="ASKING", questions=[q1])
+    asking2 = SimpleNamespace(state="ASKING", questions=[q2])
+    done = SimpleNamespace(state="DONE", questions=[])
+
+    svc = FakeService([asking2, done])
+    final, log, escaped, unanswered = await _auto_answer_asking(
+        svc, "s1", asking1, rng=random.Random(7), max_rounds=5
+    )
+    assert final.state == "DONE" and escaped is False and svc.escapes == []
+    assert unanswered == []
+    assert len(log) == 2 and svc.calls == log
+    assert set(log[0]) == {"问题1?"} and set(log[1]) == {"问题2?"}
+
+    always = [SimpleNamespace(state="ASKING", questions=[q1]) for _ in range(5)]
+    svc2 = FakeService(always)
+    final2, log2, escaped2, unanswered2 = await _auto_answer_asking(
+        svc2, "s1", always[0], rng=random.Random(0), max_rounds=2, escape_on_limit=False
+    )
+    assert final2.state == "ASKING" and escaped2 is False and unanswered2 == []
+    assert len(log2) == 2 and len(svc2.calls) == 2
+
+    svc_escape = FakeService([asking2, asking2], escape_result=done)
+    final4, log4, escaped4, unanswered4 = await _auto_answer_asking(
+        svc_escape, "s1", asking1, rng=random.Random(0), max_rounds=2
+    )
+    assert final4.state == "DONE" and escaped4 is True and unanswered4 == []
+    assert len(log4) == 2 and svc_escape.escapes == ["s1"]
+
+    svc3 = FakeService([])
+    final3, log3, escaped3, unanswered3 = await _auto_answer_asking(
+        svc3,
+        "s1",
+        SimpleNamespace(state="ASKING", questions=[]),
+        rng=random.Random(0),
+        max_rounds=5,
+        escape_on_limit=False,
+    )
+    assert final3.state == "ASKING" and log3 == [] and svc3.calls == []
+    assert escaped3 is False and unanswered3 == []
+
+    no_answer = UnknownItem(key="目标组件?", reason="", best_guess="", ask="目标组件?")
+    asking_no_answer = SimpleNamespace(state="ASKING", questions=[no_answer])
+    svc4 = FakeService([], escape_result=done)
+    final5, log5, escaped5, unanswered5 = await _auto_answer_asking(
+        svc4, "s1", asking_no_answer, rng=random.Random(0), max_rounds=5
+    )
+    assert final5.state == "DONE" and escaped5 is True and log5 == []
+    assert unanswered5 == ["目标组件?"] and svc4.calls == [] and svc4.escapes == ["s1"]

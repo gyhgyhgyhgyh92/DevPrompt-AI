@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from pathlib import Path
 from typing import Any, cast
@@ -19,6 +18,7 @@ from devprompt_ai.domain.eval.fingerprint import config_hash
 from devprompt_ai.evals.arm_config import arm_cfg
 from devprompt_ai.evals.fingerprint import (
     fixture_digest,
+    fixture_tree_digest,
     prompt_digest,
     skill_arm_digest,
 )
@@ -109,6 +109,13 @@ class EvalRunService:
             "skill_digest": skill_arm_digest(skill_paths),
             "fixture_digest": fixture_digest(
                 evidence_paths + [str(self._datasets.dataset_path(dataset_id))]
+            ),
+            "fixture_tree_digest": fixture_tree_digest(
+                [
+                    str(self._repo_root / str(case["fixture_root"]))
+                    for case in cases
+                    if case.get("fixture_root")
+                ]
             ),
             "judge_model_id": judge_model_id or "",
             "strict": bool(strict),
@@ -208,6 +215,8 @@ class EvalRunService:
         output["skill_digest"] = skill_digest
         if outcome.error:
             output["error"] = outcome.error
+            passed = False
+            score = 0.0
         return {
             "case_id": case_id,
             "status": "ok" if not outcome.error else "error",
@@ -234,6 +243,15 @@ class EvalRunService:
     ) -> None:
         passed_count = 0
         failed_count = 0
+        error_count = 0
+        auto_escape_count = 0
+        gate_counts: dict[str, int] = {}
+        target_path_pass = 0
+        assertions_passed = 0
+        assertions_failed = 0
+        quality_defects = 0
+        severe_defect_cases = 0
+        repair_attempts = 0
         total_tokens = 0
         total_latency = 0
         try:
@@ -251,6 +269,35 @@ class EvalRunService:
                     passed_count += 1
                 else:
                     failed_count += 1
+                if result.get("status") == "error":
+                    error_count += 1
+                out = result.get("output")
+                if isinstance(out, dict):
+                    if out.get("auto_escaped"):
+                        auto_escape_count += 1
+                    gate = out.get("delivery_gate")
+                    if isinstance(gate, dict):
+                        status = str(gate.get("status") or "")
+                        if status:
+                            gate_counts[status] = gate_counts.get(status, 0) + 1
+                    quality = out.get("quality_report")
+                    if isinstance(quality, dict):
+                        raw_defects = quality.get("defects")
+                        if isinstance(raw_defects, list):
+                            quality_defects += len(raw_defects)
+                        raw_severe = quality.get("severe")
+                        if isinstance(raw_severe, list) and raw_severe:
+                            severe_defect_cases += 1
+                    repair_attempts += int(out.get("repair_attempts") or 0)
+                for assertion in result.get("assertions") or []:
+                    if not isinstance(assertion, dict):
+                        continue
+                    if assertion.get("pass"):
+                        assertions_passed += 1
+                    else:
+                        assertions_failed += 1
+                    if assertion.get("type") == "target_path" and assertion.get("pass"):
+                        target_path_pass += 1
                 total_tokens += int((result.get("tokens") or {}).get("llm_tokens") or 0)
                 total_latency += int(result.get("latency_ms") or 0)
             n = len(cases)
@@ -259,6 +306,15 @@ class EvalRunService:
                 "passed": passed_count,
                 "failed": failed_count,
                 "pass_rate": round(passed_count / n, 4) if n else 0.0,
+                "errors": error_count,
+                "auto_escaped": auto_escape_count,
+                "delivery_gate": gate_counts,
+                "target_path_pass": target_path_pass,
+                "assertions_passed": assertions_passed,
+                "assertions_failed": assertions_failed,
+                "quality_defects": quality_defects,
+                "severe_defect_cases": severe_defect_cases,
+                "repair_attempts": repair_attempts,
                 "total_tokens": total_tokens,
                 "avg_latency_ms": round(total_latency / n, 1) if n else 0.0,
             }
@@ -276,9 +332,19 @@ class EvalRunService:
             )
             return
         if judge:
-            with contextlib.suppress(Exception):
-                # Judge 失败不推翻已完成的用例结果
-                await self._judge.judge_run(run_id, judge_model_id=judge_model_id)
+            try:
+                judge_result = await self._judge.judge_run(
+                    run_id, judge_model_id=judge_model_id
+                )
+                summary["judge"] = judge_result
+                if int((judge_result or {}).get("errors") or 0) > 0:
+                    summary["judge_errors"] = int(judge_result.get("errors") or 0)
+            except Exception as exc:  # noqa: BLE001 - Judge failure is disclosed, not hidden
+                summary["judge_errors"] = 1
+                summary["judge_error"] = f"{type(exc).__name__}: {exc}"[:300]
+                await self._store.finish_run(run_id, status="done", summary=summary)
+            else:
+                await self._store.finish_run(run_id, status="done", summary=summary)
 
     async def wait_pending(self) -> None:
         """测试/CLI 用：等待后台任务全部结束。"""

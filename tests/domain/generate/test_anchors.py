@@ -58,3 +58,21 @@ def test_verify_empty_is_clean() -> None:
     report = verify_anchors([])
     assert report.total == 0
     assert report.invalid == ()
+
+
+def test_extract_handles_dot_prefix_hyphen_dir_scoped_pkg_and_cjk() -> None:
+    # 回归 agent-headlessui-03：.\playgrounds\...\page-examples\... 曾被从 - 后截成 examples\...
+    body = (
+        "样式类名与`.\\playgrounds\\react\\page-examples\\combobox\\combobox-virtualized.tsx:111`兼容；"
+        "另见 ./src/a.ts:5 与 packages/@headlessui-react/src/x.tsx:9 与 见src/中文前.py:2。"
+    )
+    anchors = extract_anchors(body)
+    assert anchors == (
+        Anchor(
+            path="playgrounds/react/page-examples/combobox/combobox-virtualized.tsx",
+            line=111,
+        ),
+        Anchor(path="src/a.ts", line=5),
+        Anchor(path="packages/@headlessui-react/src/x.tsx", line=9),
+        Anchor(path="src/中文前.py", line=2),
+    )

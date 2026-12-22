@@ -16,6 +16,11 @@ import re
 
 from devprompt_ai.common.text import tokenize_sentence
 from devprompt_ai.domain.models import CodeLocation, Symbol
+from devprompt_ai.domain.retrieval.ast_structure import (
+    is_doc_or_comment_line,
+    parse_document,
+    skip_lines_for_anchor,
+)
 from devprompt_ai.domain.retrieval.candidates import expand_zh_en
 from devprompt_ai.domain.retrieval.paths import safe_join
 from devprompt_ai.domain.retrieval.ports import CommandRunner, FileReader
@@ -153,7 +158,9 @@ def _window_terms(lines: list[str], index: int, terms: set[str]) -> set[str]:
     return {term for term in terms if term in window}
 
 
-def _best_anchor(text: str, terms: set[str]) -> tuple[int, int]:
+def _best_anchor(
+    text: str, terms: set[str], *, skip_lines: frozenset[int] = frozenset()
+) -> tuple[int, int]:
     """返回（最佳行号, 命中数）；按「本行 + 后 ``_ANCHOR_WINDOW`` 行」计命中。
 
     窗口是必需的：实测目标项目的「编辑」按钮写成
@@ -164,7 +171,7 @@ def _best_anchor(text: str, terms: set[str]) -> tuple[int, int]:
     best_line = 0
     best_hits = 0
     for index, line in enumerate(lines, start=1):
-        if _is_comment_line(line):
+        if index in skip_lines or _is_comment_line(line):
             continue
         hits = len(_window_terms(lines, index, terms))
         if hits > best_hits:
@@ -173,7 +180,12 @@ def _best_anchor(text: str, terms: set[str]) -> tuple[int, int]:
 
 
 def _pick_anchor_line(
-    text: str, definition_line: int, sentence: str, previous_sentence: str = ""
+    text: str,
+    definition_line: int,
+    sentence: str,
+    previous_sentence: str = "",
+    *,
+    path: str = "",
 ) -> int:
     """在目标文件内选「原句最相关行」作为片段锚点；命中不足时回落 ``definition_line``。
 
@@ -193,9 +205,11 @@ def _pick_anchor_line(
     交给「本轮 ∪ 上一轮」定位；命中数不足时才回落 ``definition_line``。
     """
     lines = text.splitlines()
+    document = parse_document(text, path) if path else None
+    skip_lines = skip_lines_for_anchor(lines, document) if document is not None else frozenset()
     current = _anchor_terms(sentence)
     if current:
-        line, hits = _best_anchor(text, current)
+        line, hits = _best_anchor(text, current, skip_lines=skip_lines)
         if line and hits >= _ANCHOR_MIN_HITS:
             identifying = _window_terms(lines, line, current) - _GENERIC_ANCHOR_TERMS
             if identifying:
@@ -203,7 +217,7 @@ def _pick_anchor_line(
     merged = current | _anchor_terms(previous_sentence)
     if not merged:
         return definition_line
-    line, hits = _best_anchor(text, merged)
+    line, hits = _best_anchor(text, merged, skip_lines=skip_lines)
     return line if hits >= _ANCHOR_MIN_HITS else definition_line
 
 
@@ -369,7 +383,16 @@ async def locate_symbol(
 
     # 4) 目标片段（供生成层写「定位」与「实施」两段）与设计令牌证据
     lines = text.splitlines()
-    anchor = _pick_anchor_line(text, definition_line, sentence, previous_sentence)
+    document = parse_document(text, symbol.path)
+    span = document.span_for(symbol.name)
+    if span is not None and (
+        definition_line <= 0
+        or is_doc_or_comment_line(text, symbol.path, definition_line)
+    ):
+        definition_line = span.start_line
+    anchor = _pick_anchor_line(
+        text, definition_line, sentence, previous_sentence, path=symbol.path
+    )
     excerpt = _render_excerpt(lines, anchor)
     token_hits = await _probe_design_tokens(runner, root, sentence)
 

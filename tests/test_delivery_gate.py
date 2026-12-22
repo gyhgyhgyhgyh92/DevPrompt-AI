@@ -44,6 +44,21 @@ def test_green_when_evidence_complete() -> None:
     assert verdict.tone == "ok"
 
 
+def test_code_defects_force_red_with_examples() -> None:
+    verdict = evaluate_delivery(
+        DeliveryInput(
+            has_target=True,
+            facts=_green_facts(),
+            claim_coverage=0.9,
+            code_defects=("原代码与目标文件不符", "新代码语法错误"),
+        )
+    )
+
+    assert verdict.status == "RED"
+    assert "代码质量缺陷" in verdict.disclosure
+    assert "2" in verdict.disclosure
+
+
 def test_attribution_uncovered_impact_forces_yellow() -> None:
     """E11：影响半径里未被断言引用的文件必须披露。"""
     verdict = evaluate_delivery(

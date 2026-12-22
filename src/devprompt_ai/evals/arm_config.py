@@ -78,9 +78,16 @@ def arm_cfg(
         "obs_metrics_enabled": False,
         "obs_replay_enabled": False,
         "telemetry": False,
+        "task_first_code_enabled": True,
         "skills_dirs": ",".join(str(root) for root in (skill_roots or ())),
     }
     updates.update(_apply_params(cfg, params))
+    merged = dict(updates.get("llm_params") or {})
+    if "seed" not in merged:
+        merged["seed"] = 42
+    updates["llm_params"] = merged
+    # 不强制 temperature=0：本地 qwen3.5 思考模型在贪心解码下易陷入长思考并耗尽输出预算
+    # （finish_reason=length 无正文）；固定 seed 已能锁定采样，显式 params 仍可覆盖温度。
     out = cfg.model_copy(update=updates)
     if not is_local_endpoint(out.llm_base_url):
         raise DevPromptError(

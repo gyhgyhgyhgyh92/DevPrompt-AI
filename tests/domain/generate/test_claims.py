@@ -5,7 +5,13 @@
 与 ``negates=test`` 的否定断言。
 """
 
-from devprompt_ai.domain.generate.claims import CLAIM_COVERAGE_MIN, ClaimReport, match_claims
+from devprompt_ai.domain.generate.claims import (
+    CLAIM_COVERAGE_MIN,
+    ClaimReport,
+    extract_claim_paths,
+    match_claims,
+    verify_claim_targets,
+)
 from devprompt_ai.domain.generate.ports import Claim
 from devprompt_ai.domain.models import FactResult
 
@@ -180,3 +186,72 @@ def test_absence_of_test_file_covered_by_failed_fact() -> None:
     assert report.covered == 1
     assert report.absent_ok == 1
     assert report.coverage == 1.0
+
+
+_TARGET_TEXT = (
+    "import os\n"
+    "\n"
+    "def get_adapter(self, url):\n"
+    "    # comment line\n"
+    '    if url.lower().startswith(prefix.lower()):\n'
+    "        return self.adapters['http://']\n"
+)
+
+
+def test_verify_claim_targets_line_symbol_and_file_forms() -> None:
+    claims = [
+        Claim(kind="file", target=r".\lib\core\close.py"),
+        Claim(kind="file", target="lib//core//close.py"),
+        Claim(kind="line", target="src/sessions.py:5"),
+        Claim(kind="line", target="src/sessions.py:4"),
+        Claim(kind="line", target="src/sessions.py:99"),
+        Claim(kind="line", target="src/sessions.py:5:if url.lower().startswith(prefix.lower()):"),
+        Claim(kind="line", target="src/sessions.py:5:unrelated_code()"),
+        Claim(kind="symbol", target="get_adapter@src/sessions.py:3-6"),
+        Claim(kind="symbol", target="src/sessions.py:3: get_adapter(self, url)"),
+        Claim(kind="symbol", target="missing_symbol"),
+    ]
+    issues = verify_claim_targets(
+        claims,
+        target_path="src/sessions.py",
+        target_text=_TARGET_TEXT,
+        file_texts={"lib/core/close.py": "def close(): pass\n"},
+        missing_paths=["lib/core/missing.py"],
+    )
+    text = "\n".join(issues)
+    assert "行号越界" in text
+    assert "行断言指向注释/文档字符串" in text
+    assert "行内容与目标文件不符" in text
+    assert "missing_symbol" in text
+    assert "符号不在目标文件中" not in text
+    assert "文件不存在" not in text
+
+
+def test_verify_claim_targets_missing_file_and_absence_contradiction() -> None:
+    claims = [
+        Claim(kind="file", target="lib/core/InterceptorManager.js"),
+        Claim(kind="absence", target="get_adapter", negates="symbol"),
+    ]
+    issues = verify_claim_targets(
+        claims,
+        target_path="src/sessions.py",
+        target_text=_TARGET_TEXT,
+        missing_paths=["lib/core/InterceptorManager.js"],
+    )
+    text = "\n".join(issues)
+    assert "file 断言的文件不存在" in text
+    assert "absence 断言与已核对文件矛盾" in text
+
+
+def test_extract_claim_paths_normalizes_and_supports_symbol_at() -> None:
+    claims = [
+        Claim(kind="file", target=r".\lib\core\close.js"),
+        Claim(kind="line", target="packages/@scope/x.tsx:12"),
+        Claim(kind="symbol", target="close@src/requests/sessions.py:883-886"),
+        Claim(kind="symbol", target="bareSymbol"),
+    ]
+    assert extract_claim_paths(claims) == [
+        "lib/core/close.js",
+        "packages/@scope/x.tsx",
+        "src/requests/sessions.py",
+    ]

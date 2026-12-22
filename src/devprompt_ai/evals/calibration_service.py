@@ -6,7 +6,13 @@ import uuid
 from typing import Any, cast
 
 from devprompt_ai.domain.errors import DevPromptError
-from devprompt_ai.domain.eval.calibration import MIN_CALIBRATION_SAMPLES, calibrate
+from devprompt_ai.domain.eval.calibration import (
+    MIN_CALIBRATION_SAMPLES,
+    aggregate_human_labels,
+    calibrate,
+    fleiss_kappa,
+    krippendorff_alpha,
+)
 from devprompt_ai.memory.pg.eval_store import now_iso
 
 
@@ -21,10 +27,25 @@ class CalibrationService:
         if run is None:
             raise DevPromptError("评测运行不存在", code=7004, context={"run_id": run_id})
         annotations = await self._store.list_annotations(run_id)
-        human: dict[str, str] = {}
+        human, annotation_meta = aggregate_human_labels(annotations)
+        annotators: list[str] = list(annotation_meta["annotators"])
+        labels_by_case: dict[str, dict[str, str]] = {}
         for item in annotations:
-            if item["label"] in {"pass", "fail"}:
-                human[item["case_id"]] = item["label"]
+            label = str(item.get("label") or "")
+            case_id = str(item.get("case_id") or "")
+            if label in {"pass", "fail"} and case_id:
+                labels_by_case.setdefault(case_id, {})[
+                    str(item.get("annotator") or "local")
+                ] = label
+        matrix = [
+            [labels_by_case.get(case_id, {}).get(annotator) for annotator in annotators]
+            for case_id in sorted(labels_by_case)
+        ]
+        inter_annotator = {
+            "fleiss_kappa": fleiss_kappa(matrix),
+            "krippendorff_alpha": krippendorff_alpha(matrix),
+            "n_raters": len(annotators),
+        }
         verdicts = await self._store.list_verdicts(run_id)
         latest: dict[tuple[str, str], dict[str, Any]] = {}
         order: list[str] = []
@@ -58,7 +79,15 @@ class CalibrationService:
                 "dataset_id": str(run.get("dataset_id") or ""),
                 "run_id": run_id,
                 "sample_n": report["sample_n"],
-                "metrics": {**report, "judge_version": jv, "disagreements": disagreements},
+                "metrics": {
+                    **report,
+                    "judge_version": jv,
+                    "disagreements": disagreements,
+                    "annotators": annotators,
+                    "annotator_count": len(annotators),
+                    "conflicts": list(annotation_meta["conflicts"]),
+                    "inter_annotator": inter_annotator,
+                },
                 "created_at": now_iso(),
             }
             await self._store.save_calibration(record)

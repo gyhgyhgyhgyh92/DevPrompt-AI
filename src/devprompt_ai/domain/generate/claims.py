@@ -9,13 +9,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from devprompt_ai.common.i18n import DEFAULT_LOCALE, Locale, tr
 from devprompt_ai.domain.generate.ports import Claim
 from devprompt_ai.domain.models import FactResult
+from devprompt_ai.domain.retrieval.ast_structure import is_doc_or_comment_line
+
+_CLAIM_REF_RE: Final = re.compile(
+    r"^(?P<path>[^:\n]+?):(?P<start>\d+)(?:-(?P<end>\d+))?(?::\s*(?P<rest>.+))?$"
+)
+_IDENT_RE: Final = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
+_CODEISH_RE: Final = re.compile(r"[(){};=\[\]]|:=|=>|==")
 
 #: 可交付的最低断言覆盖率。低于它说明正文引用大面积无取证支撑（MUST-08：唯一判定位置）。
 CLAIM_COVERAGE_MIN: Final[float] = 0.8
@@ -71,19 +79,44 @@ def _normalize(text: str) -> str:
 
 
 def _line_hit(target: str, haystack: str) -> bool:
-    """line 断言的证据形态是片段里的「行号|内容」标记，而非「路径:行号」整串。
-
-    2026-11-11：``target=src/pages/X.tsx:233`` 只要片段出现 ``233|``（且路径也在
-    证据里）即视为覆盖，否则行号断言在四段式正文里几乎永远核不上。
-    """
+    """line 断言的证据形态是片段里的「行号|内容」标记，而非「路径:行号」整串。"""
     path, sep, line = target.rpartition(":")
     number = line.strip()
-    if not sep or not number.isdigit():
+    if not sep or not number:
+        return False
+    if "-" in number:
+        start, _dash, _end = number.partition("-")
+        number = start.strip()
+    if not number.isdigit():
         return False
     if f"{number}|" not in haystack:
         return False
     path_needle = _normalize(path)
     return not path_needle or path_needle in haystack
+
+
+def _target_variants(target: str) -> tuple[str, ...]:
+    raw = _normalize(target)
+    if not raw:
+        return ()
+    variants: list[str] = [raw]
+    if ":" in raw:
+        tail = raw.rsplit(":", 1)[-1]
+        if not (tail.isdigit() or "-" in tail):
+            # e.g. "path/file.py:262:getUri(config)" -> "geturi(config)"
+            last = tail
+            if last:
+                variants.append(last)
+            parts = raw.split(":")
+            if len(parts) >= 2 and parts[0].endswith((".js", ".ts", ".tsx", ".jsx", ".py")):
+                variants.append(":".join(parts[:2]))
+    if "@" in raw:
+        before, _, after = raw.partition("@")
+        if before:
+            variants.append(before)
+        if after:
+            variants.append(after)
+    return tuple(dict.fromkeys(v for v in variants if v))
 
 
 def match_claims(
@@ -123,12 +156,13 @@ def match_claims(
             else:
                 uncovered.append(claim.target)
             continue
-        needle = _normalize(claim.target)
-        if (needle and needle in haystack) or (
+        variants = _target_variants(claim.target)
+        if any(needle in haystack for needle in variants) or (
             claim.kind == "line" and _line_hit(claim.target, haystack)
         ):
             covered += 1
             continue
+        needle = variants[0] if variants else ""
         fact_key = _KIND_FACT.get(claim.kind)
         fact = index.get(fact_key) if fact_key is not None else None
         if fact is None or not fact.passed:
@@ -147,3 +181,179 @@ def match_claims(
         coverage=covered / total,
         absent_ok=absent_ok,
     )
+
+
+def _normalize_claim_path(path: str) -> str:
+    value = (path or "").strip().strip("`").replace("\\", "/")
+    value = re.sub(r"/{2,}", "/", value)
+    while value.startswith("./"):
+        value = value[2:]
+    return value.lstrip("/")
+
+
+def _split_symbol_prefix(target: str) -> tuple[str, str]:
+    """兼容 ``symbol@path:line`` 与 ``path:line:content`` 两种 Claim 形态。"""
+    raw = (target or "").strip().strip("`")
+    if "@" in raw:
+        symbol, rest = raw.split("@", 1)
+        if (
+            _IDENT_RE.match(symbol.strip())
+            and _CLAIM_REF_RE.match(rest.strip())
+        ):
+            return symbol.strip().strip("`"), rest.strip().strip("`")
+    return "", raw
+
+
+def _parse_ref(target: str) -> tuple[str, int, int | None, str] | None:
+    """解析 ``path:line`` / ``path:line-range`` / ``path:line:rest`` 形态。"""
+    _, core = _split_symbol_prefix(target)
+    match = _CLAIM_REF_RE.match(core)
+    if match is None:
+        return None
+    path = _normalize_claim_path(match.group("path"))
+    if not path:
+        return None
+    start = int(match.group("start"))
+    end_raw = match.group("end")
+    end = int(end_raw) if end_raw else None
+    rest = (match.group("rest") or "").strip()
+    return path, start, end, rest
+
+
+def _strip_line_suffix(path: str) -> str:
+    match = _CLAIM_REF_RE.match((path or "").strip().strip("`"))
+    return match.group("path") if match is not None else path
+
+
+def _claim_path(claim: Claim) -> str:
+    target = (claim.target or "").strip()
+    if claim.kind == "file":
+        return _normalize_claim_path(_strip_line_suffix(target))
+    if claim.kind in {"line", "symbol", "token"}:
+        ref = _parse_ref(target)
+        if ref is not None:
+            return ref[0]
+    return ""
+
+
+def extract_claim_paths(claims: Sequence[Claim], *, limit: int = 8) -> list[str]:
+    """提取 claims 中引用的文件路径（去重保序，供调用方读取文件核对）。"""
+    paths: list[str] = []
+    for claim in claims:
+        path = _claim_path(claim)
+        if path and path not in paths:
+            paths.append(path)
+        if len(paths) >= limit:
+            break
+    return paths
+
+
+def _line_window(lines: list[str], start: int, end: int | None) -> str:
+    last = end if end is not None and end >= start else start
+    lo = max(0, start - 1)
+    hi = min(len(lines), last)
+    return " ".join(" ".join(line.split()) for line in lines[lo:hi])
+
+
+def verify_claim_targets(
+    claims: Sequence[Claim],
+    *,
+    target_path: str = "",
+    target_text: str = "",
+    file_texts: Mapping[str, str] | None = None,
+    missing_paths: Sequence[str] = (),
+) -> list[str]:
+    """claims 与真实文件落地核对（兼容现有 Claim 形态）。
+
+    无法判定（文件未读取/解析失败）的事项保守跳过，不制造假阳性。
+    """
+    files: dict[str, str] = {}
+    for path, text in (file_texts or {}).items():
+        normalized = _normalize_claim_path(path)
+        if normalized and text is not None:
+            files[normalized] = text
+    normalized_target = _normalize_claim_path(target_path)
+    if normalized_target and target_text and normalized_target not in files:
+        files[normalized_target] = target_text
+    missing = {_normalize_claim_path(path) for path in missing_paths if path}
+    blob = "\n".join(files.values())
+    issues: list[str] = []
+    for claim in claims:
+        kind = claim.kind
+        target = (claim.target or "").strip().strip("`")
+        if kind == "file":
+            path = _claim_path(claim)
+            if path and path in missing:
+                issues.append(f"file 断言的文件不存在：{target}")
+            continue
+        if kind == "line":
+            ref = _parse_ref(target)
+            if ref is None:
+                continue
+            path, start, end, rest = ref
+            if path in missing:
+                issues.append(f"line 断言的文件不存在：{target}")
+                continue
+            file_text = files.get(path)
+            if file_text is None:
+                continue
+            lines = file_text.splitlines()
+            if start < 1 or start > len(lines) or (
+                end is not None and (end < start or end > len(lines))
+            ):
+                issues.append(f"行号越界：{target}（文件共 {len(lines)} 行）")
+                continue
+            if is_doc_or_comment_line(file_text, path, start):
+                issues.append(f"行断言指向注释/文档字符串：{target}")
+                continue
+            content = re.split(r"\s*(?:→|->)\s*", rest, maxsplit=1)[0].strip()
+            if (
+                content
+                and _CODEISH_RE.search(content)
+                and not re.search(r"[\u4e00-\u9fff]", content)
+            ):
+                wanted = " ".join(content.split())
+                if wanted not in _line_window(lines, start, end) and wanted not in " ".join(
+                    " ".join(line.split()) for line in lines
+                ):
+                    issues.append(f"行内容与目标文件不符：{target}")
+            continue
+        if kind == "symbol":
+            symbol_prefix, _ = _split_symbol_prefix(target)
+            ref = _parse_ref(target)
+            if ref is not None:
+                path, start, end, rest = ref
+                if path in missing:
+                    issues.append(f"symbol 断言的文件不存在：{target}")
+                    continue
+                file_text = files.get(path)
+                if file_text is None:
+                    continue
+                lines = file_text.splitlines()
+                if start < 1 or start > len(lines) or (
+                    end is not None and (end < start or end > len(lines))
+                ):
+                    issues.append(f"符号行号越界：{target}")
+                    continue
+                name = (symbol_prefix or rest).split("(")[0].strip()
+                if _IDENT_RE.match(name) and name not in file_text:
+                    issues.append(f"符号不在目标文件中：{target}")
+                continue
+            name = target.split("(")[0].strip()
+            if _IDENT_RE.match(name) and blob and not re.search(
+                rf"(?<![A-Za-z0-9_$]){re.escape(name)}(?![A-Za-z0-9_$])", blob
+            ):
+                issues.append(f"symbol 断言引用的符号在已核对文件中不存在：{target}")
+            continue
+        if kind == "absence":
+            negates = str(claim.negates or "")
+            name = target.split("(")[0].strip()
+            if (
+                negates in {"symbol", "file"}
+                and _IDENT_RE.match(name)
+                and blob
+                and re.search(rf"(?<![A-Za-z0-9_$]){re.escape(name)}(?![A-Za-z0-9_$])", blob)
+            ):
+                issues.append(f"absence 断言与已核对文件矛盾（文件中已出现 {name}）：{target}")
+            continue
+    return issues

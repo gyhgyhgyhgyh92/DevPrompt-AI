@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import random
 import re
 import time
 import uuid
@@ -34,6 +36,79 @@ from devprompt_ai.obs.memory_stores import MemorySessionStore, MemoryTurnStore
 
 _BACKTICK_RE = re.compile(r"`([^`\n]{2,120})`")
 _EVIDENCE_KINDS = ("tool.result", "file.read", "symbols.scan")
+
+#: 自动回答反问的默认轮次上限：防止模型反复追问拖死评测。
+_DEFAULT_MAX_AUTO_ANSWER_ROUNDS = 3
+_MULTI_SELECT_SEP = ", "
+
+
+def _pick_auto_answer(question: Any, rng: random.Random) -> str | None:
+    """评测自动应答：有选项随机选（多选随机取 1..N 个），无选项用 best_guess；都没有返回 None。"""
+    options = list(getattr(question, "options", ()) or ())
+    labels = [str(getattr(option, "label", "") or "").strip() for option in options]
+    labels = [label for label in labels if label]
+    if labels:
+        if bool(getattr(question, "multi_select", False)):
+            count = rng.randint(1, len(labels))
+            return _MULTI_SELECT_SEP.join(rng.sample(labels, count))
+        return rng.choice(labels)
+    guess = str(getattr(question, "best_guess", "") or "").strip()
+    return guess or None
+
+
+def _auto_answers_for_questions(
+    questions: Sequence[Any], rng: random.Random
+) -> tuple[dict[str, str], list[str]]:
+    answers: dict[str, str] = {}
+    unanswered: list[str] = []
+    for question in questions:
+        key = str(getattr(question, "key", "") or getattr(question, "ask", "") or "").strip()
+        if not key:
+            continue
+        picked = _pick_auto_answer(question, rng)
+        if picked is None:
+            unanswered.append(key)
+        else:
+            answers[key] = picked
+    return answers, unanswered
+
+
+async def _auto_answer_asking(
+    service: Any,
+    session_id: str,
+    snap: Any,
+    *,
+    rng: random.Random,
+    max_rounds: int,
+    escape_on_limit: bool = True,
+) -> tuple[Any, list[dict[str, str]], bool, list[str]]:
+    """评测回放遇到 ASKING 时自动随机回答；无可答答案或达到上限仍 ASKING 则走现有逃生兜底。"""
+    answers_log: list[dict[str, str]] = []
+    unanswered_log: list[str] = []
+    rounds = 0
+    while str(getattr(snap, "state", "")) == "ASKING" and rounds < max_rounds:
+        questions = list(getattr(snap, "questions", ()) or ())
+        answers, unanswered = _auto_answers_for_questions(questions, rng)
+        for key in unanswered:
+            if key not in unanswered_log:
+                unanswered_log.append(key)
+        if not answers:
+            break
+        answers_log.append(dict(answers))
+        snap = await service.ask_followup(
+            "eval",
+            session_id,
+            answers,
+            request_id=f"eval-answer-{uuid.uuid4().hex[:8]}",
+        )
+        rounds += 1
+    escaped = False
+    if escape_on_limit and session_id and str(getattr(snap, "state", "")) == "ASKING":
+        snap = await service.escape(
+            "eval", session_id, request_id=f"eval-escape-{uuid.uuid4().hex[:8]}"
+        )
+        escaped = True
+    return snap, answers_log, escaped, unanswered_log
 
 
 def _strip_route_keys(args: Sequence[str]) -> list[str]:
@@ -322,6 +397,102 @@ def _outcome_from_snapshot(
     )
 
 
+def _target_file_window(data: Mapping[str, Any], *, limit: int = 8000) -> str:
+    """目标文件证据的有界行窗口：围绕 target.line 与正文锚点，避免被 16k 截断挤掉。"""
+    full = str(data.get("target_file_evidence") or "")
+    if not full.strip():
+        return ""
+    if len(full) <= limit:
+        return full
+    lines = full.splitlines()
+    raw_target = data.get("target")
+    target: dict[str, Any] = raw_target if isinstance(raw_target, dict) else {}
+    target_path = str(target.get("path") or "")
+    centers: set[int] = set()
+    try:
+        target_line = int(target.get("line") or 0)
+    except (TypeError, ValueError):
+        target_line = 0
+    if target_line > 0:
+        centers.add(target_line)
+    variant = data.get("variant")
+    body = str(variant.get("body") or "") if isinstance(variant, dict) else ""
+    if body:
+        from devprompt_ai.domain.generate.anchors import extract_anchors
+
+        for anchor in extract_anchors(body):
+            if not target_path or anchor.path == target_path:
+                centers.add(anchor.line)
+    if not centers:
+        return full[:limit]
+    selected: set[int] = set()
+    for center in sorted(centers)[:8]:
+        lo = max(1, center - 60)
+        hi = min(len(lines), center + 60)
+        selected.update(range(lo, hi + 1))
+    parts: list[str] = []
+    used = 0
+    previous = 0
+    for number in sorted(selected):
+        if number <= 0 or number > len(lines):
+            continue
+        if previous and number != previous + 1:
+            parts.append("...")
+            used += 4
+        row = f"{number}| {lines[number - 1]}"
+        if used + len(row) + 1 > limit:
+            break
+        parts.append(row)
+        used += len(row) + 1
+        previous = number
+    return "\n".join(parts)
+
+
+def _case_task_first(case: Mapping[str, Any], default: bool) -> bool:
+    if "task_first_code_enabled" in case:
+        return bool(case["task_first_code_enabled"])
+    if str(case.get("kind") or "").strip().lower() == "reply":
+        return False
+    return default
+
+
+def _judge_evidence(data: Mapping[str, Any]) -> str:
+    parts: list[str] = []
+    target = data.get("target")
+    if isinstance(target, dict):
+        parts.append(
+            f"target={target.get('name', '')}@{target.get('path', '')}:{target.get('line', '')}"
+        )
+    facts = data.get("facts") or []
+    if facts:
+        parts.append("facts=" + ", ".join(
+            f"{f.get('key')}={'pass' if f.get('passed') else 'fail'}"
+            for f in facts
+            if isinstance(f, dict)
+        ))
+    excerpt = str(data.get("target_excerpt") or "")
+    if excerpt.strip():
+        parts.append(f"[excerpt]\n{excerpt[:5000]}")
+    window = _target_file_window(data)
+    if window.strip():
+        parts.append(f"[target_file]\n{window}")
+    tokens = data.get("design_tokens") or []
+    if tokens:
+        parts.append("[tokens]\n" + "\n".join(str(t) for t in tokens[:8]))
+    skills = str(data.get("skill_block") or "")
+    if skills.strip():
+        parts.append("[skills]\n" + skills[:4000])
+    impact = data.get("impact_files") or []
+    if impact:
+        parts.append(
+            "[impact]\n"
+            + "\n".join(
+                str(item.get("path") if isinstance(item, dict) else item) for item in impact[:10]
+            )
+        )
+    return "\n\n".join(parts)[:16000]
+
+
 def _output_payload(snap: Any, data: Mapping[str, Any], case_id: str) -> dict[str, Any]:
     target = snap.target
     variant = snap.variant
@@ -346,6 +517,13 @@ def _output_payload(snap: Any, data: Mapping[str, Any], case_id: str) -> dict[st
         ),
         "stop_reason": str(snap.stop_reason),
         "skill_names": list(data.get("skill_names") or []),
+        "repair_defects": list(data.get("generate_repair_defects") or [])[:12],
+        "repair_attempts": int(data.get("generate_repair_attempts") or 0),
+        "quality_report": data.get("quality_report") or {},
+        "judge_evidence": _judge_evidence(data),
+        "claims": [c.model_dump() for c in variant.claims] if variant is not None else [],
+        "claim_report": data.get("claim_report"),
+        "anchor_report": data.get("anchor_report"),
     }
 
 
@@ -374,6 +552,9 @@ class EvalReplayEnv:
             )
         skill_roots = _resolve_case_skills(repo_root, case, skills)
         cfg, _arm_info = arm_cfg(base_cfg, model_id, params=params, skill_roots=skill_roots)
+        task_first = _case_task_first(case, bool(cfg.task_first_code_enabled))
+        if task_first != bool(cfg.task_first_code_enabled):
+            cfg = cfg.model_copy(update={"task_first_code_enabled": task_first})
 
         # 延迟 import：避免 evals 模块加载即拉起 service/harness 重依赖
         from devprompt_ai.decision.fallback import create_decider
@@ -456,6 +637,16 @@ class EvalReplayEnv:
         anchor_reuse = 0.0
         started = time.monotonic()
         error_text = ""
+        auto_seed = case.get("auto_answer_seed")
+        if auto_seed is None:
+            auto_seed = int.from_bytes(hashlib.sha256(case_id.encode("utf-8")).digest()[:8], "big")
+        auto_rng = random.Random(auto_seed)
+        auto_max_rounds = max(
+            0, int(case.get("max_auto_answer_rounds", _DEFAULT_MAX_AUTO_ANSWER_ROUNDS))
+        )
+        auto_answers_log: list[dict[str, str]] = []
+        auto_unanswered_log: list[str] = []
+        auto_escaped = False
         try:
             for turn in turn_specs:
                 sentence = str(turn.get("sentence") or case.get("sentence") or "")
@@ -468,6 +659,20 @@ class EvalReplayEnv:
                     locale="zh-CN",
                 )
                 session_id = snap.session_id
+                snap, answered, escaped, unanswered = await _auto_answer_asking(
+                    service,
+                    session_id or "",
+                    snap,
+                    rng=auto_rng,
+                    max_rounds=auto_max_rounds,
+                    escape_on_limit=bool(case.get("auto_escape_on_limit", True)),
+                )
+                auto_answers_log.extend(answered)
+                for key in unanswered:
+                    if key not in auto_unanswered_log:
+                        auto_unanswered_log.append(key)
+                if escaped:
+                    auto_escaped = True
                 last_snap = snap
                 loaded = await sessions.load(session_id) if session_id else None
                 data = loaded.data if loaded is not None else {}
@@ -510,12 +715,17 @@ class EvalReplayEnv:
         data = loaded.data if loaded is not None else {}
         outcome = turn_outcomes[-1]
         outcome.latency_ms = total_ms
-        outcome.tokens = sum(item.tokens for item in turn_outcomes)
+        outcome.tokens = turn_outcomes[-1].tokens if turn_outcomes else 0
         outcome.error = error_text
         outcome.first_target_path = first_target
         outcome.last_target_path = last_target
         outcome.anchor_reuse = round(anchor_reuse, 4)
         payload = _output_payload(last_snap, data, case_id)
+        payload["auto_answer_rounds"] = len(auto_answers_log)
+        payload["auto_answers"] = auto_answers_log
+        payload["auto_unanswered"] = auto_unanswered_log
+        payload["auto_escaped"] = auto_escaped
+        payload["auto_answer_seed"] = auto_seed
         payload["turns"] = [
             {
                 "state": item.state,

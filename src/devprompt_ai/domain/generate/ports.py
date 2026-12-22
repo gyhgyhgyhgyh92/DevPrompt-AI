@@ -53,6 +53,8 @@ class GenerationContext(BaseModel):
     examples_block: str = ""
     #: 最近对话（2026-12）：role/content 二元组，仅回答路径下发；空 = 无状态单发。
     history_messages: tuple[tuple[str, str], ...] = ()
+    #: 生成质量纠偏反馈（2026-12-20）：上一轮方案的结构/锚点/claims 缺陷清单。
+    repair_feedback: str = ""
 
 
 ClaimKind: TypeAlias = Literal["file", "symbol", "token", "line", "absence"]

@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from devprompt_ai.domain.eval.assertions import evaluate_assertions, pass_score, passed_all
-from devprompt_ai.domain.eval.calibration import calibrate, disagreements
+from devprompt_ai.domain.eval.calibration import (
+    aggregate_human_labels,
+    calibrate,
+    disagreements,
+    fleiss_kappa,
+    krippendorff_alpha,
+)
 from devprompt_ai.domain.eval.compare import compare_runs
 from devprompt_ai.domain.eval.fingerprint import config_hash, diff_config
 from devprompt_ai.domain.eval.local import is_local_endpoint
 from devprompt_ai.domain.eval.models import CaseOutcome
 from devprompt_ai.domain.eval.rubrics import (
     PAIRWISE_USER_TEMPLATE,
+    RUBRIC_VERSIONS,
     judge_user_prompt,
     judge_version,
     rubric_text,
 )
+from devprompt_ai.evals.fingerprint import fixture_tree_digest
 
 
 def _outcome(**overrides: object) -> CaseOutcome:
@@ -121,6 +132,7 @@ def test_calibrate_metrics_kappa_and_insufficient() -> None:
     # 全部 PASS 时随机一致率 = 1 → kappa 不可定义记 None（不虚报 1.0）
     all_pass = calibrate([("pass", "pass")] * 20)
     assert all_pass["kappa"] is None
+    assert all_pass["status"] == "degenerate"
 
 
 def test_compare_runs_metrics_and_flips() -> None:
@@ -197,3 +209,59 @@ def test_rubric_and_judge_version() -> None:
     assert v1 != judge_version("plan_quality", "qwen2.5:7b")
     assert v1 != judge_version("answer_quality", "qwen2.5:14b")
     assert v1 != judge_version("plan_quality", "qwen2.5:14b", {"temperature": 0.2})
+
+
+def test_skill_adherence_rubric_v2() -> None:
+    text = rubric_text("skill_adherence")
+    assert RUBRIC_VERSIONS["skill_adherence"] == "v2"
+    assert "[skills]" in text
+    assert "不得以「未遵守技能」判 fail" in text
+    assert "不因代码风格" in text
+
+
+def test_fixture_tree_digest_changes_when_content_changes(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    target = root / "a.py"
+    target.write_text("print(1)", encoding="utf-8")
+    before = fixture_tree_digest([str(root)])
+    stat = target.stat()
+    target.write_text("print(2)", encoding="utf-8")
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    after = fixture_tree_digest([str(root)])
+    assert before and after and before != after
+
+
+def test_aggregate_human_labels_majority_and_conflict() -> None:
+    annotations = [
+        {"case_id": "c1", "annotator": "a", "label": "pass"},
+        {"case_id": "c1", "annotator": "b", "label": "fail"},
+        {"case_id": "c2", "annotator": "a", "label": "pass"},
+        {"case_id": "c2", "annotator": "b", "label": "pass"},
+        {"case_id": "c2", "annotator": "c", "label": "fail"},
+        {"case_id": "c3", "annotator": "a", "label": "fail"},
+        {"case_id": "c4", "annotator": "a", "label": "skip"},
+    ]
+    human, meta = aggregate_human_labels(annotations)
+    assert human == {"c2": "pass", "c3": "fail"}
+    assert meta["conflicts"] == ["c1"]
+    assert meta["annotators"] == ["a", "b", "c"]
+    assert meta["annotator_count"] == 3
+
+
+def test_fleiss_kappa_and_krippendorff_alpha_hand_derived() -> None:
+    matrix = [
+        ["pass", "pass", "pass"],
+        ["pass", "pass", "fail"],
+        ["fail", "fail", "fail"],
+        ["pass", "fail", "pass"],
+        ["pass", "pass", "pass"],
+    ]
+    assert fleiss_kappa(matrix) == 0.4
+    alpha_matrix = [["A", "A"], ["A", "B"], ["B", "B"]]
+    assert krippendorff_alpha(alpha_matrix) == 0.4444
+    assert krippendorff_alpha([["A", None, "A"], [None, "B", "B"]]) is not None
+    assert fleiss_kappa([["pass", "pass"], ["pass", "pass"]]) is None
+    assert krippendorff_alpha([["A", "A"], ["A", "A"]]) is None
+    assert fleiss_kappa([["pass"], ["fail"]]) is None
+    assert krippendorff_alpha([]) is None

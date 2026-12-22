@@ -68,6 +68,45 @@ def fixture_digest(paths: Sequence[str]) -> str:
     return hasher.hexdigest()[:16] if paths else ""
 
 
+_IGNORED_TREE_PARTS = frozenset(
+    {".git", "node_modules", "__pycache__", ".venv", "dist", "build", ".pytest_cache"}
+)
+
+
+def fixture_tree_digest(roots: Sequence[str]) -> str:
+    """Bounded manifest digest of fixture repos (relative path + size + content sha256)."""
+    hasher = hashlib.sha256()
+    found = False
+    for raw in sorted({str(r) for r in roots if str(r).strip()}):
+        root = Path(raw)
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            try:
+                rel_parts = path.relative_to(root).parts
+            except ValueError:
+                continue
+            if any(part in _IGNORED_TREE_PARTS for part in rel_parts):
+                continue
+            if not path.is_file():
+                continue
+            try:
+                stat = path.stat()
+                content_hasher = hashlib.sha256()
+                with path.open("rb") as handle:
+                    while chunk := handle.read(65536):
+                        content_hasher.update(chunk)
+            except OSError:
+                continue
+            found = True
+            rel = "/".join(rel_parts)
+            hasher.update(rel.encode("utf-8"))
+            hasher.update(b"\x00")
+            hasher.update(f"{stat.st_size}:{content_hasher.hexdigest()}".encode("ascii"))
+            hasher.update(b"\x00")
+    return hasher.hexdigest()[:16] if found else ""
+
+
 def render_skill_digest(
     sentence: str, skill_roots: Sequence[str], *, top_n: int = 3, max_chars: int = 4000
 ) -> str:

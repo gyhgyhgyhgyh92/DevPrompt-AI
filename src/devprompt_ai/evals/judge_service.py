@@ -42,11 +42,13 @@ class LLMJudge:
         self._cfg = cfg
         self._rubric_id = rubric_id
 
-    async def judge(self, *, rubric_id: str, sentence: str, output: str) -> JudgeVerdict:
+    async def judge(
+        self, *, rubric_id: str, sentence: str, output: str, evidence: str = ""
+    ) -> JudgeVerdict:
         from devprompt_ai.harness.llm import chat_structured
 
         system = JUDGE_SYSTEM
-        user = judge_user_prompt(rubric_id, sentence, output)
+        user = judge_user_prompt(rubric_id, sentence, output, evidence)
         last_exc: Exception | None = None
         for _attempt in range(2):
             try:
@@ -86,30 +88,58 @@ class JudgeService:
         return cfg, version, str(info["model_id"])
 
     async def judge_run(
-        self, run_id: str, *, rubric_id: str = "plan_quality", judge_model_id: str = ""
+        self, run_id: str, *, rubric_id: str = "", judge_model_id: str = ""
     ) -> dict[str, Any]:
         run = await self._store.get_run(run_id)
         if run is None:
             raise DevPromptError("评测运行不存在", code=7004, context={"run_id": run_id})
-        cfg, version, model = self._resolve(
-            run=run, rubric_id=rubric_id, judge_model_id=judge_model_id
-        )
+        base_rubric = rubric_id or "plan_quality"
+        if base_rubric not in RUBRIC_VERSIONS:
+            raise DevPromptError(f"未知 rubric：{base_rubric}", code=7006, context={})
+        resolved: dict[str, tuple[Any, str, str]] = {}
+
+        def _for(rid: str) -> tuple[Any, str, str]:
+            effective = rid if rid in RUBRIC_VERSIONS else base_rubric
+            if effective not in resolved:
+                resolved[effective] = self._resolve(
+                    run=run, rubric_id=effective, judge_model_id=judge_model_id
+                )
+            return resolved[effective]
+
+        cfg, version, model = _for(base_rubric)
         results = await self._store.list_results(run_id)
+        sentences: dict[str, str] = {}
+        case_rubrics: dict[str, str] = {}
         try:
             dataset = await self._datasets.get_dataset(str(run.get("dataset_id") or ""))
-            sentences = {
-                str(case.get("case_id")): str(case.get("sentence") or "")
-                for case in dataset["cases"]
-            }
-        except DevPromptError:
-            sentences = {}
-        judge = LLMJudge(cfg, rubric_id)
+            for case in dataset["cases"]:
+                cid = str(case.get("case_id"))
+                sentences[cid] = str(case.get("sentence") or "")
+                judge_cfg_raw = case.get("judge")
+                if isinstance(judge_cfg_raw, dict) and judge_cfg_raw.get("rubric_id"):
+                    case_rubrics[cid] = str(judge_cfg_raw["rubric_id"])
+        except Exception:  # noqa: BLE001 - ingest/custom datasets may have no local source
+            pass
+        judges: dict[str, LLMJudge] = {}
         judged = 0
         errors = 0
+        versions: set[str] = set()
         for result in results:
             case_id = str(result.get("case_id") or "")
             sentence = sentences.get(case_id, "")
-            text = output_text(result.get("output") or {})
+            effective = rubric_id or case_rubrics.get(case_id) or base_rubric
+            cfg, version, model = _for(effective)
+            versions.add(version)
+            if effective not in judges:
+                judges[effective] = LLMJudge(cfg, effective)
+            judge = judges[effective]
+            raw_output = result.get("output") or {}
+            text = output_text(raw_output if isinstance(raw_output, dict) else {})
+            evidence = (
+                str(raw_output.get("judge_evidence") or "")
+                if isinstance(raw_output, dict)
+                else ""
+            )
             verdict = "error"
             reason = ""
             if not text.strip():
@@ -117,7 +147,10 @@ class JudgeService:
             else:
                 try:
                     verdict_obj = await judge.judge(
-                        rubric_id=rubric_id, sentence=sentence, output=text
+                        rubric_id=effective,
+                        sentence=sentence,
+                        output=text,
+                        evidence=evidence[:16000],
                     )
                     verdict = "pass" if verdict_obj.passed else "fail"
                     reason = verdict_obj.reason[:300]
@@ -132,7 +165,7 @@ class JudgeService:
                     "run_id": run_id,
                     "case_id": case_id,
                     "judge_version": version,
-                    "rubric_version": RUBRIC_VERSIONS.get(rubric_id, "v1"),
+                    "rubric_version": RUBRIC_VERSIONS.get(effective, "v1"),
                     "model": model,
                     "swap_order": 0,
                     "verdict": verdict,
@@ -142,23 +175,30 @@ class JudgeService:
                     "created_at": now_iso(),
                 }
             )
-        return {"judge_version": version, "model": model, "judged": judged, "errors": errors}
+        return {
+            "judge_version": version if len(versions) <= 1 else "",
+            "judge_versions": sorted(versions),
+            "model": model,
+            "judged": judged,
+            "errors": errors,
+        }
 
     async def schedule_judge(
-        self, run_id: str, *, rubric_id: str = "plan_quality", judge_model_id: str = ""
+        self, run_id: str, *, rubric_id: str = "", judge_model_id: str = ""
     ) -> dict[str, Any]:
         run = await self._store.get_run(run_id)
         if run is None:
             raise DevPromptError("评测运行不存在", code=7004, context={"run_id": run_id})
+        base = rubric_id if rubric_id in RUBRIC_VERSIONS else "plan_quality"
         _cfg, version, model = self._resolve(
-            run=run, rubric_id=rubric_id, judge_model_id=judge_model_id
+            run=run, rubric_id=base, judge_model_id=judge_model_id
         )
         self._spawn(self.judge_run(run_id, rubric_id=rubric_id, judge_model_id=judge_model_id))
         return {
             "status": "scheduled",
             "judge_version": version,
             "model": model,
-            "rubric_id": rubric_id,
+            "rubric_id": rubric_id or "auto",
         }
 
     async def _structured_retry(
