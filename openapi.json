@@ -1685,7 +1685,7 @@
             "type": "string"
           },
           "score": {
-            "default": 0.0,
+            "default": 0,
             "title": "Score",
             "type": "number"
           },
@@ -1994,7 +1994,7 @@
           "max_context_length": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "exclusiveMinimum": 0,
                 "type": "integer"
               },
               {
@@ -2156,7 +2156,7 @@
             "title": "Temperature"
           },
           "timeout": {
-            "default": 60.0,
+            "default": 60,
             "title": "Timeout",
             "type": "number"
           }
@@ -2192,7 +2192,7 @@
           "max_tokens": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "exclusiveMinimum": 0,
                 "type": "integer"
               },
               {
@@ -2226,7 +2226,7 @@
           "temperature": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -2238,7 +2238,7 @@
           "timeout": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "exclusiveMinimum": 0,
                 "type": "number"
               },
               {
@@ -2335,8 +2335,8 @@
           "trace_retention_days": {
             "anyOf": [
               {
-                "maximum": 3650.0,
-                "minimum": 1.0,
+                "maximum": 3650,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -2511,7 +2511,7 @@
         "description": "F-604 流程参数视图（settings.json process 段持久化）。",
         "properties": {
           "followup_cost_budget": {
-            "default": 50000.0,
+            "default": 50000,
             "title": "Followup Cost Budget",
             "type": "number"
           },
@@ -2555,7 +2555,7 @@
           "followup_cost_budget": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -2567,7 +2567,7 @@
           "followup_soft_round_guard": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -3701,7 +3701,7 @@
   },
   "info": {
     "title": "DevPrompt AI",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "openapi": "3.1.0",
   "paths": {
