@@ -91,6 +91,8 @@ hiddenimports = [
     'uvicorn',
     'uvicorn.lifespan.on',
     'uvicorn.protocols.http.h11_impl',
+    'tree_sitter_language_pack',
+    'tree_sitter_language_pack._native',
 ]
 hiddenimports += collect_submodules('agents')
 hiddenimports += collect_submodules('devprompt_ai')
@@ -107,6 +109,13 @@ datas += copy_metadata('openai-agents')
 # prompts/*.md——PyInstaller 默认只收 .py，数据文件必须显式带上
 # （smoke-sidecar.ps1 实测抓到的第二个 bug；开发态有源文件故不暴露）。
 datas += collect_data_files('agents')
+
+# tree-sitter off-line grammar cache（python/javascript/typescript/tsx）：语法包首次使用会联网
+# 下载语法库，桌面端必须随包携带并在启动时把 TREE_SITTER_LANGUAGE_PACK_CACHE_DIR 指过来。
+# 磁盘布局：tree_sitter_cache/<v2.2.0>/{manifest.json,libs,ledger}。
+_TREE_SITTER_CACHE = REPO_ROOT / 'desktop' / 'dist' / 'tree-sitter-cache'
+if _TREE_SITTER_CACHE.is_dir():
+    datas += [(str(_TREE_SITTER_CACHE), 'tree_sitter_cache')]
 
 block_cipher = None
 

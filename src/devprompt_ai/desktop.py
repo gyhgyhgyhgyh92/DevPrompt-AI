@@ -20,8 +20,10 @@ from __future__ import annotations
 import contextlib
 import copy
 import json
+import os
 import socket
 import sys
+from pathlib import Path
 from typing import Any
 
 #: 仅监听回环：桌面壳与 sidecar 同机，无对外暴露面（与 main.py 的本地工具定位一致）
@@ -79,12 +81,53 @@ def _stderr_access_log_config() -> dict[str, Any]:
     return config
 
 
+def _configure_bundled_tree_sitter_cache() -> None:
+    """冻结包内若带离线语法缓存，启动时指向它（避免首次联网下载语法库）。"""
+    if not getattr(sys, "frozen", False):
+        return
+    meipass = getattr(sys, "_MEIPASS", "")
+    if not meipass:
+        return
+    candidate = Path(meipass) / "tree_sitter_cache"
+    if not candidate.is_dir():
+        return
+    os.environ.setdefault("TREE_SITTER_LANGUAGE_PACK_CACHE_DIR", str(candidate))
+    libs_candidates = sorted(candidate.glob("*/libs"))
+    if (candidate / "libs").is_dir():
+        libs_dir = candidate / "libs"
+    elif libs_candidates:
+        libs_dir = libs_candidates[-1]
+    else:
+        libs_dir = None
+    if libs_dir is not None:
+        os.environ.setdefault("TREE_SITTER_LANGUAGE_PACK_LIBS_DIR", str(libs_dir))
+
+
+def _check_tree_sitter() -> int:
+    """离线自检：Python / TypeScript 语法解析均可用时返回 0。"""
+    from devprompt_ai.domain.retrieval.ast_structure import parse_document
+
+    py_doc = parse_document("def f(x):\n    return x\n", "a.py")
+    ts_doc = parse_document("const value: number = 1;\n", "a.ts")
+    if py_doc.available and ts_doc.available:
+        print("tree-sitter ok: python/typescript", flush=True)
+        return 0
+    print(
+        f"tree-sitter unavailable: python={py_doc.available} typescript={ts_doc.available}",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def main() -> int:
     """sidecar 入口：绑定随机端口 → 起 uvicorn（socket 直传）→ 阻塞至退出信号。
 
     返回进程退出码。uvicorn 的 ``Server.run`` 内部以 ``capture_signals`` 接管
     SIGINT/SIGTERM/SIGBREAK（Windows 三者全有），优雅关停无需自注册信号处理器。
     """
+    _configure_bundled_tree_sitter_cache()
+    if "--check-tree-sitter" in sys.argv[1:]:
+        return _check_tree_sitter()
     import uvicorn
 
     from devprompt_ai.interfaces.api.app import app as fastapi_app

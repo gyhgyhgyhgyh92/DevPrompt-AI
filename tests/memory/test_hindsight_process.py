@@ -12,7 +12,12 @@ import subprocess
 import sys
 import time
 
-from devprompt_ai.memory.hindsight_process import HindsightConfig, _resolve_command, _terminate_tree
+from devprompt_ai.memory.hindsight_process import (
+    HindsightConfig,
+    _embeddings_env,
+    _resolve_command,
+    _terminate_tree,
+)
 
 
 def _alive(pid: int) -> bool:
@@ -37,6 +42,23 @@ def test_explicit_command_wins() -> None:
     command, site = _resolve_command(cfg)
     assert command[:2] == ["my-python", "-m"]
     assert site is None
+
+
+def test_embeddings_env_uses_bundled_site_layout(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """打包态依赖装在独立 hindsight-site，不在 sidecar 解释器 sys.path 内。"""
+    site = tmp_path / "hindsight-site"
+    site.mkdir()
+    assert _embeddings_env(site) == {}
+
+    (site / "onnxruntime").mkdir()
+    assert _embeddings_env(site) == {
+        "HINDSIGHT_API_EMBEDDINGS_PROVIDER": "onnx",
+        "HINDSIGHT_API_RERANKER_PROVIDER": "rrf",
+    }
+
+    other = tmp_path / "another-site"
+    (other / "sentence_transformers").mkdir(parents=True)
+    assert _embeddings_env(other) == {"HINDSIGHT_API_EMBEDDINGS_PROVIDER": "local"}
 
 
 def test_terminate_tree_kills_grandchildren() -> None:

@@ -31,6 +31,8 @@ DESKTOP_DIR = REPO_ROOT / "desktop"
 DIST = DESKTOP_DIR / "dist"
 SIDECAR_DIST = DIST / "sidecar-dist"
 TOOLS_DIR = SIDECAR_DIST / "tools"
+TREE_SITTER_CACHE = DIST / "tree-sitter-cache"
+TREE_SITTER_LANGUAGES = ("python", "javascript", "typescript", "tsx")
 
 IS_WINDOWS = sys.platform == "win32"
 TOOLS = ("rg", "ctags")
@@ -140,13 +142,41 @@ def build_sidecar() -> None:
         raise SystemExit(f"PyInstaller output missing: {exe}")
 
 
+_HINDSIGHT_PTH_ENTRIES: tuple[str, ...] = (
+    r"..\hindsight-site",
+    r"..\hindsight-site\win32",
+    r"..\hindsight-site\win32\lib",
+    r"..\hindsight-site\pywin32_system32",
+)
+
+
+def _ensure_hindsight_pth(python_dir: Path) -> None:
+    """嵌入式 Python 的 ``._pth`` 忽略环境变量：显式写入 hindsight-site 及其 pywin32 子路径。
+
+    pywin32 的 ``.pth`` 在嵌入式解释器里不会自动处理，缺 ``win32/lib`` 与
+    ``pywin32_system32`` 时 ``import pywintypes`` 失败，Hindsight 的 MCP 依赖
+    ``fastmcp -> mcp -> pywintypes`` 会导致服务端起不来。
+    """
+    pth_files = list(python_dir.glob("python*._pth"))
+    if not pth_files:
+        return
+    pth = pth_files[0]
+    lines = [
+        line for line in pth.read_text(encoding="utf-8").splitlines() if not line.startswith("#")
+    ]
+    for entry in _HINDSIGHT_PTH_ENTRIES:
+        if entry not in lines:
+            lines.append(entry)
+    pth.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _install_embedded_python(target: Path) -> bool:
     """下载官方 Windows 嵌入式解释器并解压到 ``hindsight-python/``（仅 Windows）。
 
     - 版本/镜像可覆盖：``DPROMPT_HINDSIGHT_PYTHON_VERSION``（默认 3.13.1）、
       ``DPROMPT_PYTHON_EMBED_URL``（默认 python.org 官方 FTP）；
-    - 嵌入式包的 ``._pth`` 默认忽略环境变量，必须把 ``hindsight-site`` 写进
-      ``sys.path``（相对 exe 目录），并启用 ``import site``。
+    - 嵌入式包的 ``._pth`` 默认忽略环境变量，必须把 ``hindsight-site`` 及其
+      pywin32 子路径写进 ``sys.path``（相对 exe 目录）。
     """
     import urllib.request
     import zipfile
@@ -161,15 +191,9 @@ def _install_embedded_python(target: Path) -> bool:
     target.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as bundle:
         bundle.extractall(target)
-    pth_files = list(target.glob("python*._pth"))
-    if not pth_files:
+    if not list(target.glob("python*._pth")):
         return False
-    pth = pth_files[0]
-    lines = [
-        line for line in pth.read_text(encoding="utf-8").splitlines() if not line.startswith("#")
-    ]
-    lines.append("..\\hindsight-site")
-    pth.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _ensure_hindsight_pth(target)
     archive.unlink(missing_ok=True)
     return True
 
@@ -208,6 +232,8 @@ def collect_hindsight() -> None:
             return
         interpreter = target / "hindsight-python" / tool_filename("python")
 
+    _ensure_hindsight_pth(target / "hindsight-python")
+
     run(
         [
             "uv",
@@ -241,6 +267,72 @@ def collect_tools() -> None:
         print(f"  collected {tool} <- {src}", flush=True)
 
 
+def _tree_sitter_cache_base() -> Path:
+    env = os.environ.get("TREE_SITTER_LANGUAGE_PACK_CACHE_DIR", "").strip()
+    if env:
+        return Path(env).expanduser()
+    if IS_WINDOWS:
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local) / "tree-sitter-language-pack"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "tree-sitter-language-pack"
+    return Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / (
+        "tree-sitter-language-pack"
+    )
+
+
+def _tree_sitter_version_dir() -> Path:
+    from importlib.metadata import version
+
+    base = _tree_sitter_cache_base()
+    preferred = base / f"v{version('tree-sitter-language-pack')}"
+    if (preferred / "manifest.json").is_file():
+        return preferred
+    candidates = [item for item in base.glob("*") if (item / "manifest.json").is_file()]
+    if not candidates:
+        raise SystemExit(f"tree-sitter grammar cache missing under {base}")
+    return sorted(candidates)[-1]
+
+
+def _tree_sitter_libs_present(version_dir: Path) -> bool:
+    libs = version_dir / "libs"
+    if not libs.is_dir():
+        return False
+    names = " ".join(path.name for path in libs.iterdir())
+    return all(
+        any(lang in name for name in names.split()) for lang in TREE_SITTER_LANGUAGES
+    )
+
+
+def prepare_tree_sitter_cache() -> Path:
+    """把离线语法文件（manifest + libs + ledger）复制到随包目录，避免运行时联网下载。"""
+    print("==> prepare tree-sitter grammar cache", flush=True)
+    try:
+        version_dir: Path | None = _tree_sitter_version_dir()
+    except SystemExit:
+        version_dir = None
+    if version_dir is None or not _tree_sitter_libs_present(version_dir):
+        code = (
+            "from tree_sitter_language_pack import pack_with_config; "
+            f"pack_with_config().prefetch({list(TREE_SITTER_LANGUAGES)!r})"
+        )
+        run([sys.executable, "-c", code])
+        version_dir = _tree_sitter_version_dir()
+        if not _tree_sitter_libs_present(version_dir):
+            raise SystemExit(f"tree-sitter languages incomplete under {version_dir}")
+    if TREE_SITTER_CACHE.exists():
+        shutil.rmtree(TREE_SITTER_CACHE)
+    target = TREE_SITTER_CACHE / version_dir.name
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(version_dir / "manifest.json", target / "manifest.json")
+    for folder in ("libs", "ledger"):
+        source = version_dir / folder
+        if source.is_dir():
+            shutil.copytree(source, target / folder)
+    print(f"  collected tree-sitter cache <- {version_dir}", flush=True)
+    return TREE_SITTER_CACHE
+
+
 def build_installer() -> None:
     print("==> [5/5] electron-builder", flush=True)
     run(["pnpm", "-C", str(DESKTOP_DIR), "dist"])
@@ -249,6 +341,7 @@ def build_installer() -> None:
 def main() -> int:
     build_frontend()
     build_shell()
+    prepare_tree_sitter_cache()
     build_sidecar()
     collect_hindsight()
     collect_tools()

@@ -107,10 +107,16 @@ rg/ctags 走 `common/process.py` 的既有定位链（PATH → 环境变量 → 
 # 只验证打包后的 sidecar 能跑（模拟安装态环境变量，不等安装包）
 uv run python desktop/scripts/smoke-sidecar.py
 
-# 完整流水线：前端构建 → 壳编译 → PyInstaller sidecar → 检索工具随包 → 安装包
+# 完整流水线：前端构建 → 壳编译 → tree-sitter 缓存 → PyInstaller sidecar → Hindsight 运行时 → 检索工具随包 → 安装包
 uv run python desktop/scripts/build-desktop.py
 # 产物：desktop/dist/packages/
+
+# 打包形态 Hindsight 验收（2026-12-22，临时 DATA_DIR + .env LLM 或本地 Ollama；不进 CI）
+uv run python desktop/scripts/accept-hindsight.py
+uv run python desktop/scripts/accept-hindsight.py --sidecar-dir "%LOCALAPPDATA%/Programs/DevPrompt AI/resources/sidecar"
 ```
+
+> 2026-12-22 全量构建已验证：`DevPromptAI-0.4.0-win-x64.exe`（598,866,077 字节）、`latest.yml` 校验通过；`smoke-sidecar.py`、`accept-hindsight.py`（构建态与 `win-unpacked/resources/sidecar`）及 `win-unpacked/DevPrompt AI.exe` 启动链路（sidecar health + 打包 `hindsight-python` 进程）全部通过。
 
 版本号唯一来源是 `pyproject.toml` 的 `version`，由 PyInstaller spec 读取（不手抄）。
 `desktop/dist/` 与 `.tmp/` 已在 .gitignore，二进制产物不入库（MUST-23）。
@@ -122,7 +128,9 @@ DevPrompt AI.exe / DevPrompt AI.app / DevPrompt AI   # Electron 运行时
 resources/
   app.asar                         # 壳本体（main/preload + electron-updater 等生产依赖）
   frontend-dist/                   # 前端构建产物（与 Web 版同一份）
-  sidecar/                         # PyInstaller one-dir（exe + _internal/）
+  sidecar/                         # PyInstaller one-dir（exe + _internal/ + tree_sitter_cache + pg0）
+    ├── hindsight-python/          # 嵌入式 Python 3.13.1（Hindsight 运行时）
+    └── hindsight-site/            # Hindsight 依赖（requirements-hindsight.txt）
   tools/                           # rg[.exe] + ctags[.exe]（构建时收集）
 ```
 

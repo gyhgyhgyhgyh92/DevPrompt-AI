@@ -98,16 +98,29 @@ def _resolve_command(cfg: HindsightConfig) -> tuple[list[str], str | None]:
     return [sys.executable, "-m", "hindsight_api.main"], None
 
 
-def _embeddings_env() -> dict[str, str]:
+def _embeddings_env(site_dir: Path | None = None) -> dict[str, str]:
     """按「装了什么」自动选嵌入后端：ST → local（开发态），onnxruntime → onnx（桌面）。
 
     都没装时不注入——服务端默认 local 会在启动时报 ImportError，由装配方降级。
     桌面端用 onnx 是体积决策（用户裁定）：onnxruntime ≈60MB vs torch ≈1.5GB。
+    打包态依赖装在独立 ``hindsight-site``（不在当前解释器 sys.path），故先按
+    site_dir 目录内容判定，开发态再回落到当前解释器 find_spec。
     """
+    if site_dir is not None and site_dir.is_dir():
+        if any(site_dir.glob("onnxruntime*")):
+            return {
+                "HINDSIGHT_API_EMBEDDINGS_PROVIDER": "onnx",
+                "HINDSIGHT_API_RERANKER_PROVIDER": "rrf",
+            }
+        if any(site_dir.glob("sentence_transformers*")):
+            return {"HINDSIGHT_API_EMBEDDINGS_PROVIDER": "local"}
     if importlib.util.find_spec("sentence_transformers") is not None:
         return {"HINDSIGHT_API_EMBEDDINGS_PROVIDER": "local"}
     if importlib.util.find_spec("onnxruntime") is not None:
-        return {"HINDSIGHT_API_EMBEDDINGS_PROVIDER": "onnx"}
+        return {
+            "HINDSIGHT_API_EMBEDDINGS_PROVIDER": "onnx",
+            "HINDSIGHT_API_RERANKER_PROVIDER": "rrf",
+        }
     return {}
 
 
@@ -201,7 +214,7 @@ class HindsightProcess:
             env["PYTHONPATH"] = os.pathsep.join([site_dir, env.get("PYTHONPATH", "")]).strip(
                 os.pathsep
             )
-        env.update(_embeddings_env())
+        env.update(_embeddings_env(Path(site_dir) if site_dir else None))
         if self._cfg.hf_endpoint:
             env.setdefault("HF_ENDPOINT", self._cfg.hf_endpoint)
         env.update(self._cfg.extra_env)

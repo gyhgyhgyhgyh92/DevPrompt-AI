@@ -111,6 +111,24 @@ def main() -> int:
         if candidate.exists():
             env[f"DPROMPT_{tool.upper()}_PATH"] = str(candidate)
 
+    check = subprocess.run(
+        [str(exe), "--check-tree-sitter"],
+        cwd=str(exe.parent),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    if check.returncode != 0:
+        raise SystemExit(
+            f"tree-sitter self-check failed: rc={check.returncode}: "
+            f"{check.stdout.strip()} {check.stderr.strip()}"
+        )
+    print(f"==> {check.stdout.strip()}", flush=True)
+
     process = subprocess.Popen(
         [str(exe)],
         cwd=str(exe.parent),
